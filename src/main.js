@@ -1,0 +1,320 @@
+import { World, MODES, DIFFS, SKIES, P, TEAM_COLORS, TEAM_NAMES, angDiff } from './sim.js';
+import { Renderer } from './render.js';
+import { Sfx } from './audio.js';
+import { load, save, BADGES, unlockedLiveries, unlockedTrails, badgeFor } from './meta.js';
+import { LIVERIES, TRAILS, COLORS, planeSprite, drawTrail } from './art.js';
+
+const $ = id => document.getElementById(id);
+const S = load();
+const sfx = new Sfx(); sfx.setMuted(S.muted);
+const R = new Renderer($('game'), $('mini'));
+const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+if (isTouch) document.body.classList.add('touch');
+
+let world = null, me = null, state = 'menu', acc = 0, last = performance.now(), hudT = 0, badgeT = 0, overT = 0;
+let flight = null; // per-flight tracking for the results screen
+const ctl = { mouse: null, mouseActive: false, keys: new Set(), fireHeld: false, boostHeld: false, brakeHeld: false, padFire: false, padBoost: false, stick: null, stickHeading: null };
+
+// ---------- menu ----------
+function chips(el, obj, key, sub) {
+  el.innerHTML = '';
+  for (const [id, v] of Object.entries(obj)) {
+    const b = document.createElement('button'); b.className = 'chip' + (S[key] === id ? ' on' : ''); b.dataset.v = id;
+    b.innerHTML = v.name + (sub ? `<small>${sub(v, id)}</small>` : '');
+    b.onclick = () => { S[key] = id; save(S); chips(el, obj, key, sub); bestLine(); };
+    el.appendChild(b);
+  }
+}
+const bestKey = () => `${S.mode}:${S.diff}:${S.sky}`;
+function bestLine() {
+  const b = S.best[bestKey()]; const n = Object.keys(S.badges).length;
+  $('bestLine').textContent = b ? `Best here: ${b.toLocaleString()}` : `${S.stats.kills} kills over ${S.stats.flights} flights`;
+  $('badgeCount').textContent = `${n}/${BADGES.length}`;
+}
+function showMenu() {
+  state = 'menu'; for (const id of ['hud', 'over', 'pause']) $(id).classList.add('hidden'); $('menu').classList.remove('hidden');
+  $('name').value = S.name;
+  chips($('modes'), MODES, 'mode', v => v.time ? `${v.time / 60} min rounds` : 'endless');
+  chips($('diffs'), DIFFS, 'diff', (v, id) => ({ easy: 'mostly rookies', normal: 'mixed', hard: 'many aces' })[id]);
+  chips($('skies'), SKIES, 'sky', v => `${v.bots} pilots`);
+  bestLine();
+  if (!world) { world = new World({ mode: 'ffa', diff: 'normal', sky: 'light', noPlayer: true }); R.setWorld(world); me = null; R.follow(world.planes[0], 0, true); }
+}
+$('name').addEventListener('input', () => { S.name = $('name').value.trim().slice(0, 14); save(S); });
+$('play').onclick = () => start();
+$('again').onclick = () => start();
+$('overMenu').onclick = () => { world = null; showMenu(); };
+$('quit').onclick = () => { world = null; showMenu(); };
+$('resume').onclick = () => resume();
+$('pauseBtn').onclick = () => pause();
+const toggleMute = () => { S.muted = !S.muted; sfx.setMuted(S.muted); save(S); muteLabels(); };
+function muteLabels() { $('muteBtn').textContent = S.muted ? '🔇' : '🔊'; $('muteBtn2').textContent = S.muted ? 'Sound: off' : 'Sound: on'; $('autofireBtn').textContent = 'Auto-guns: ' + ({ touch: 'touch', on: 'on', off: 'off' })[S.autofire]; }
+$('muteBtn').onclick = toggleMute; $('muteBtn2').onclick = toggleMute;
+$('autofireBtn').onclick = () => { S.autofire = ({ touch: 'on', on: 'off', off: 'touch' })[S.autofire]; save(S); muteLabels(); };
+muteLabels();
+for (const [btn, panel] of [['hangarBtn', 'hangar'], ['overHangar', 'hangar'], ['badgesBtn', 'badges'], ['helpBtn', 'help']]) $(btn).onclick = () => openPanel(panel);
+for (const el of document.querySelectorAll('.panel .close')) el.onclick = () => { el.closest('.overlay').classList.add('hidden'); if (state === 'over') bestLine(); };
+function openPanel(id) { if (id === 'hangar') buildHangar(); if (id === 'badges') buildBadges(); $(id).classList.remove('hidden'); }
+
+function thumb(liv, col, trail) {
+  const cv = document.createElement('canvas'); cv.width = 112; cv.height = 80; const c = cv.getContext('2d');
+  c.fillStyle = '#f3e6c8'; c.fillRect(0, 0, 112, 80);
+  if (trail) { const fake = { x: 80, y: 40, a: 0, trailPts: [] }; for (let i = 0; i < 18; i++) fake.trailPts.push({ x: 4 + i * 4, y: 40 + Math.sin(i * 0.5) * 6, t: i * 0.05, b: false }); drawTrail(c, fake, trail, 0.9, true); }
+  c.drawImage(planeSprite(liv, col), trail ? 64 : 24, 8, 64, 64); return cv;
+}
+function buildHangar() {
+  const L = unlockedLiveries(S), T = unlockedTrails(S);
+  const cg = $('colorGrid'); cg.innerHTML = '';
+  for (const col of COLORS) { const b = document.createElement('button'); b.style.background = col; b.className = S.color === col ? 'on' : ''; b.style.outline = S.color === col ? '3px solid #2b2a33' : ''; b.onclick = () => { S.color = col; save(S); buildHangar(); }; cg.appendChild(b); }
+  const grid = (el, list, set, key, isTrail) => {
+    el.innerHTML = '';
+    for (const [id, v] of Object.entries(list)) {
+      const b = document.createElement('button'), got = set.has(id); b.className = (S[key] === id ? 'on' : '') + (got ? '' : ' locked');
+      b.appendChild(thumb(isTrail ? S.livery : id, S.color, isTrail ? id : null));
+      const lab = document.createElement('span'); lab.textContent = v.name; b.appendChild(lab);
+      if (!got) { const bd = badgeFor(isTrail ? 'trail' : 'livery', id); const sm = document.createElement('small'); sm.textContent = '🔒 ' + (bd ? bd.how : ''); b.appendChild(sm); }
+      b.onclick = () => { if (!got) return toast('Locked', badgeFor(isTrail ? 'trail' : 'livery', id)?.how || ''); S[key] = id; save(S); buildHangar(); };
+      el.appendChild(b);
+    }
+  };
+  grid($('liveryGrid'), LIVERIES, L, 'livery', false); grid($('trailGrid'), TRAILS, T, 'trail', true);
+  // preview
+  const c = $('previewCv').getContext('2d'); c.clearRect(0, 0, 300, 140); c.fillStyle = '#f3e6c8'; c.fillRect(0, 0, 300, 140);
+  const fake = { x: 200, y: 70, a: 0, trailPts: [] }; for (let i = 0; i < 26; i++) fake.trailPts.push({ x: 20 + i * 6.5, y: 70 + Math.sin(i * 0.35) * 14, t: i * 0.05, b: false }); drawTrail(c, fake, S.trail, 1.3, true);
+  c.drawImage(planeSprite(S.livery, S.color), 160, 20, 100, 100);
+}
+function buildBadges() {
+  const el = $('badgeList'); el.innerHTML = '';
+  for (const b of BADGES) { const d = document.createElement('div'); d.className = 'badge' + (S.badges[b.id] ? ' got' : ''); d.innerHTML = `<b>${b.name}</b>${b.how}<i>Unlocks ${b.livery ? 'livery: ' + LIVERIES[b.livery].name : 'contrail: ' + TRAILS[b.trail].name}</i>`; el.appendChild(d); }
+  const st = S.stats; $('statLine').textContent = `${st.flights} flights · ${st.kills} kills · ${st.deaths} times shot down · best streak ${st.bestStreak} · ${st.wins} round wins`;
+}
+let toastTimer = 0;
+function toast(t, sub) { const el = $('toast'); el.innerHTML = t + (sub ? `<small>${sub}</small>` : ''); el.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), 2600); }
+
+// ---------- game flow ----------
+function start() {
+  sfx.init();
+  world = new World({ mode: S.mode, diff: S.diff, sky: S.sky, name: S.name || 'You', livery: S.livery, trail: S.trail, color: S.color });
+  me = world.player; R.setWorld(world); R.follow(me, 0, true);
+  flight = { peakRank: 99, newBadges: [], start: performance.now(), killedBy: null, deadAt: 0 };
+  S.stats.flights++; save(S);
+  for (const id of ['menu', 'over', 'pause', 'hangar', 'badges', 'help']) $(id).classList.add('hidden');
+  $('hud').classList.remove('hidden'); $('feed').innerHTML = '';
+  $('teamBar').classList.toggle('hidden', !world.teamed); $('timer').classList.toggle('hidden', !world.teamed);
+  state = 'play'; acc = 0; last = performance.now();
+  if (!S.seenHelp) { showTip(isTouch ? 'Drag anywhere to steer. Guns fire on their own.<br>Fly in a contrail to refill BOOST.' : 'Point the mouse to steer, click to shoot.<br>Fly in a contrail to refill boost.', 7000); S.seenHelp = true; save(S); }
+  else if (world.mode === 'blimp') showTip('Shoot the enemy blimp. Guard yours!', 3500);
+  else if (world.mode === 'teams') showTip(`You fly for ${TEAM_NAMES[0]}. Most kills in ${MODES.teams.time / 60} minutes wins.`, 3500);
+}
+let tipTimer = 0;
+function showTip(html, ms) { const el = $('tip'); el.innerHTML = html; el.classList.remove('hidden'); clearTimeout(tipTimer); tipTimer = setTimeout(() => el.classList.add('hidden'), ms); }
+function pause() { if (state !== 'play') return; state = 'paused'; $('pause').classList.remove('hidden'); }
+function resume() { if (state !== 'paused') return; state = 'play'; $('pause').classList.add('hidden'); last = performance.now(); }
+document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+
+function gameOver(kind) {
+  state = 'over';
+  const life = me.life, alive = (world.t - life.t0);
+  S.stats.time += alive;
+  const key = bestKey(), prev = S.best[key] || 0, sc = me.score; if (sc > prev) S.best[key] = sc;
+  let title = 'Shot down', sub = flight.killedBy ? `by ${flight.killedBy}` : '';
+  if (kind === 'round') {
+    const w = world.winner, won = w === me.team;
+    title = w < 0 ? 'Draw' : won ? 'Victory!' : 'Defeat';
+    sub = world.mode === 'blimp' ? `Blimps: ${TEAM_NAMES[0]} ${pct(world.blimps[0])}% · ${TEAM_NAMES[1]} ${pct(world.blimps[1])}%` : `${TEAM_NAMES[0]} ${world.teamScore[0]} – ${world.teamScore[1]} ${TEAM_NAMES[1]}`;
+    if (won) { S.stats.wins++; if (world.mode === 'teams') grant('team'); if (world.mode === 'blimp') { grant('blimp'); if (world.blimps[me.team].hp > world.blimps[me.team].maxHp / 2) grant('guard'); } }
+  }
+  save(S);
+  $('overTitle').textContent = title; $('overSub').textContent = sub;
+  const stat = (l, v) => `<div><b>${v}</b>${l}</div>`;
+  $('overStats').innerHTML = stat('Score', me.score.toLocaleString()) + stat('Kills', world.teamed ? me.kills : life.kills) + stat('Best streak', world.teamed ? me.bestStreak : life.bestStreak) + stat(kind === 'round' ? 'Peak rank' : 'Time aloft', kind === 'round' ? '#' + flight.peakRank : fmtT(alive)) + (kind !== 'round' ? stat('Peak rank', '#' + flight.peakRank) + stat(sc > prev ? 'New best!' : 'Best here', (Math.max(sc, prev)).toLocaleString()) : stat('Best here', Math.max(sc, prev).toLocaleString()));
+  $('overBadges').innerHTML = flight.newBadges.length ? 'New: ' + flight.newBadges.map(b => '★ ' + b.name).join(' · ') + '<br><small>Equip unlocks in the Hangar</small>' : '';
+  $('over').classList.remove('hidden');
+}
+const pct = b => Math.round(b.hp / b.maxHp * 100);
+const fmtT = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+function grant(id) {
+  if (S.badges[id]) return; S.badges[id] = Date.now(); save(S);
+  const b = BADGES.find(x => x.id === id); if (flight) flight.newBadges.push(b);
+  toast('★ ' + b.name, 'Unlocked ' + (b.livery ? 'livery: ' + LIVERIES[b.livery].name : 'contrail: ' + TRAILS[b.trail].name)); sfx.badge();
+}
+function checkBadges() {
+  if (!me || !me.life) return; const l = me.life;
+  if (l.kills >= 1) grant('first'); if (me.streak >= 2) grant('double'); if (me.streak >= 3) grant('hat'); if (me.streak >= 5) grant('five'); if (me.streak >= 10) grant('ten');
+  if (world.aceId === me.id && me.score > 0) { grant('ace'); if (world.diff === 'hard') grant('hardace'); }
+  if (l.aceKill) grant('acedown'); if (l.missileKills) grant('fox'); if (l.flareSaves) grant('flare');
+  if (l.draftT >= 10) grant('draft'); if (l.cloudT >= 30) grant('cloud'); if (me.score >= 2000) grant('score2k');
+  if (l.coolKills >= 5) grant('cool'); if (S.stats.kills >= 50) grant('vet'); if (l.pickups >= 15) grant('collect'); if (l.lowHpKill) grant('clutch');
+}
+
+// ---------- input ----------
+const cv = $('game');
+cv.addEventListener('contextmenu', e => e.preventDefault());
+cv.addEventListener('pointerdown', e => {
+  sfx.init();
+  if (e.pointerType === 'mouse') { if (e.button === 0) ctl.fireHeld = true; if (e.button === 2) ctl.boostHeld = true; ctl.mouse = { x: e.clientX, y: e.clientY }; ctl.mouseActive = true; return; }
+  if (ctl.stick) return;
+  ctl.stick = { id: e.pointerId, x: e.clientX, y: e.clientY }; const st = $('stick'); st.style.left = e.clientX + 'px'; st.style.top = e.clientY + 'px'; st.classList.remove('hidden'); $('knob').style.transform = '';
+});
+window.addEventListener('pointermove', e => {
+  if (e.pointerType === 'mouse') { ctl.mouse = { x: e.clientX, y: e.clientY }; ctl.mouseActive = true; return; }
+  if (!ctl.stick || e.pointerId !== ctl.stick.id) return;
+  let dx = e.clientX - ctl.stick.x, dy = e.clientY - ctl.stick.y; const d = Math.hypot(dx, dy);
+  if (d > 12) ctl.stickHeading = Math.atan2(dy, dx);
+  if (d > 50) { ctl.stick.x += dx * (1 - 50 / d); ctl.stick.y += dy * (1 - 50 / d); dx *= 50 / d; dy *= 50 / d; const st = $('stick'); st.style.left = ctl.stick.x + 'px'; st.style.top = ctl.stick.y + 'px'; }
+  $('knob').style.transform = `translate(${dx}px,${dy}px)`;
+});
+const endStick = e => { if (e.pointerType === 'mouse') { if (e.button === 0) ctl.fireHeld = false; if (e.button === 2) ctl.boostHeld = false; return; } if (ctl.stick && e.pointerId === ctl.stick.id) { ctl.stick = null; $('stick').classList.add('hidden'); } };
+window.addEventListener('pointerup', endStick); window.addEventListener('pointercancel', endStick);
+function pad(id, down, up) { const b = $(id); b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); sfx.init(); b.classList.add('on'); down(); }); const u = e => { b.classList.remove('on'); up && up(); }; b.addEventListener('pointerup', u); b.addEventListener('pointerleave', u); b.addEventListener('pointercancel', u); }
+pad('btnBoost', () => ctl.padBoost = true, () => ctl.padBoost = false);
+pad('btnFire', () => ctl.padFire = true, () => ctl.padFire = false);
+pad('btnMissile', () => { if (me) me.ctl.missile = true; });
+pad('btnFlare', () => { if (me) me.ctl.flare = true; });
+window.addEventListener('keydown', e => {
+  if (e.target === $('name')) { if (e.key === 'Enter') start(); return; }
+  const k = e.key.toLowerCase(); ctl.keys.add(k);
+  if (['arrowleft', 'arrowright', 'a', 'd'].includes(k)) ctl.mouseActive = false;
+  if (k === ' ' || k.startsWith('arrow')) e.preventDefault();
+  if (k === 'e' && me) me.ctl.missile = true;
+  if ((k === 'f' || k === 'q') && me) me.ctl.flare = true;
+  if (k === 'p' || k === 'escape') { if (state === 'play') pause(); else if (state === 'paused') resume(); }
+  if (k === 'm') toggleMute();
+  if (k === 'enter' && (state === 'over' || state === 'menu') && $('hangar').classList.contains('hidden')) start();
+  sfx.init();
+});
+window.addEventListener('keyup', e => ctl.keys.delete(e.key.toLowerCase()));
+window.addEventListener('blur', () => { ctl.keys.clear(); ctl.fireHeld = ctl.boostHeld = false; });
+window.addEventListener('resize', () => R.resize());
+
+function autoAim(p) {
+  for (const q of world.planes) {
+    if (!q.alive || !world.enemies(p, q) || q.inCloud || q.invuln > 0) continue;
+    const dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy); if (d > 640) continue;
+    const tt = d / (P.bulletSpd + p.spd * 0.6), ax = q.x + q.vx * tt, ay = q.y + q.vy * tt;
+    if (Math.abs(angDiff(Math.atan2(ay - p.y, ax - p.x), p.a)) < 0.07 + 16 / Math.max(d, 50)) return true;
+  }
+  for (const b of world.blimps) if (b.alive && b.team !== p.team) { const d = Math.hypot(b.x - p.x, b.y - p.y); if (d < 600 && Math.abs(angDiff(Math.atan2(b.y - p.y, b.x - p.x), p.a)) < 0.3) return true; }
+  return false;
+}
+function applyInput() {
+  if (!me || !me.alive) return; const c = me.ctl, K = ctl.keys;
+  const left = K.has('a') || K.has('arrowleft'), right = K.has('d') || K.has('arrowright');
+  c.turn = 0; c.heading = null;
+  if (left || right) c.turn = (right ? 1 : 0) - (left ? 1 : 0);
+  else if (ctl.stickHeading != null && (ctl.stick || isTouch)) c.heading = ctl.stickHeading;
+  else if (ctl.mouseActive && ctl.mouse) {
+    const sx = (me.x - R.cam.x) * R.cam.z + R.w / 2, sy = (me.y - R.cam.y) * R.cam.z + R.h / 2, dx = ctl.mouse.x - sx, dy = ctl.mouse.y - sy;
+    if (Math.hypot(dx, dy) > 18) c.heading = Math.atan2(dy, dx);
+  }
+  c.boost = ctl.boostHeld || ctl.padBoost || K.has('w') || K.has('arrowup') || K.has('shift');
+  c.brake = K.has('s') || K.has('arrowdown');
+  const auto = S.autofire === 'on' || (S.autofire === 'touch' && isTouch);
+  c.fire = ctl.fireHeld || ctl.padFire || K.has(' ') || (auto && autoAim(me));
+}
+
+// ---------- events -> feedback ----------
+const STREAK_NAMES = { 2: 'DOUBLE!', 3: 'TRIPLE!', 4: 'QUAD!', 5: 'FIVE ALARM!', 6: 'RAMPAGE!', 8: 'UNSTOPPABLE!', 10: 'UNTOUCHABLE!' };
+let bannerTimer = 0;
+function banner(t, sub) { const el = $('banner'); el.innerHTML = t + (sub ? `<small>${sub}</small>` : ''); el.classList.add('show'); clearTimeout(bannerTimer); bannerTimer = setTimeout(() => el.classList.remove('show'), 1500); }
+function feed(html, mine) { const el = $('feed'), d = document.createElement('div'); d.innerHTML = html; if (mine) d.className = 'mine'; el.prepend(d); while (el.children.length > (isTouch ? 3 : 5)) el.lastChild.remove(); setTimeout(() => d.remove(), 5000); }
+const esc = s => String(s).replace(/[&<>]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[ch]);
+const near = (x, y, r = 700) => Math.hypot(x - R.cam.x, y - R.cam.y) < r / R.cam.z;
+function handleEvents() {
+  for (const e of world.events) {
+    switch (e.type) {
+      case 'shot': if (e.p === me) sfx.gun(); break;
+      case 'hit':
+        if (e.p === me) { sfx.hurt(); R.shake = Math.min(1, R.shake + (e.kind === 'missile' ? 0.8 : 0.15)); }
+        else if (e.src === me) { sfx.hit(); R.burst(e.p.x, e.p.y, 3, ['#fff', '#ffd166'], 120, 0.3); }
+        break;
+      case 'explode':
+        if (e.big) R.burst(e.x, e.y, 60, ['#e4572e', '#ffd166', '#2b2a33', '#fbfaf5'], 400, 1.6);
+        else if (e.small) R.burst(e.x, e.y, 8, ['#ffd166', '#e4572e'], 160, 0.5, 'fire');
+        else { R.burst(e.x, e.y, 18, [e.p.color, '#2b2a33', '#fbfaf5'], 260, 1.1); R.burst(e.x, e.y, 8, ['#ffd166', '#f4a261', '#e4572e'], 140, 0.6, 'fire'); R.burst(e.x, e.y, 6, ['#8a8794'], 60, 1.2, 'smoke'); }
+        if (near(e.x, e.y)) { sfx.boom(e.big); R.shake = Math.min(1, R.shake + (e.small ? 0.1 : 0.35)); }
+        break;
+      case 'kill': {
+        const k = e.killer, v = e.victim, icon = e.kind === 'missile' ? '➶' : '✕';
+        const nm = p => `<span style="color:${world.teamed ? TEAM_COLORS[p.team] : 'inherit'}">${esc(p === me ? 'You' : p.name)}</span>`;
+        if (k) feed(`${nm(k)} ${icon} ${nm(v)}${e.wasAce ? ' ★' : ''}`, k === me || v === me); else feed(`${nm(v)} went down`, v === me);
+        if (k === me) { R.floater(v.x, v.y - 20, '+' + e.pts, '#e4572e'); S.stats.kills++; if (e.kind === 'missile') S.stats.missiles++; S.stats.bestStreak = Math.max(S.stats.bestStreak, me.streak); save(S); if (e.wasAce) banner('ACE DOWN!', '+150'); }
+        if (v === me) { flight.killedBy = k ? k.name : null; S.stats.deaths++; save(S); if (world.teamed) { $('respawn').classList.remove('hidden'); } }
+        break;
+      }
+      case 'assist': if (e.p === me) R.floater(me.x, me.y - 40, '+40 assist', '#2a9d8f'); break;
+      case 'streak': if (e.p === me) { const n = e.n; banner(STREAK_NAMES[n] || (n >= 10 ? n + ' STREAK!' : STREAK_NAMES[Math.max(...Object.keys(STREAK_NAMES).map(Number).filter(x => x <= n))]), `×${(1 + 0.25 * Math.min(n - 1, 8)).toFixed(2)} score`); sfx.streak(n); } else if (e.n === 5 || e.n === 10) feed(`${esc(e.p.name)} is on a ${e.n}-streak!`); break;
+      case 'ace': if (e.p === me) { banner('YOU ARE THE ACE ★', 'everyone is hunting you'); } else if (world.t > 5) feed(`★ ${esc(e.p.name)} is the new ace`); break;
+      case 'flare': if (e.p === me) { sfx.flare(); if (e.saved) R.floater(me.x, me.y - 36, 'SHAKEN!', '#2a9d8f'); } break;
+      case 'missile': if (e.p === me || near(e.p.x, e.p.y, 500)) sfx.missile(); break;
+      case 'pickup': if (e.p === me) { sfx.pickup(); R.floater(e.x, e.y - 20, { missile: '+2 MISSILES', flare: '+2 FLARES', repair: 'REPAIRED', star: '+25 · BOOST FULL' }[e.kind], '#2b2a33'); } break;
+      case 'overheat': if (e.p === me) sfx.overheat(); break;
+      case 'playerDead': flight.deadAt = performance.now(); break;
+      case 'blimpDown': banner(e.b.team === me.team ? 'OUR BLIMP IS DOWN' : 'ENEMY BLIMP DOWN!'); break;
+      case 'roundEnd': flight.roundEndAt = performance.now(); break;
+    }
+  }
+  world.events.length = 0;
+}
+
+// ---------- HUD ----------
+function hud() {
+  const board = world.leaderboard(); const rank = board.indexOf(me) + 1;
+  if ((me.alive || world.teamed) && me.score > 0) flight.peakRank = Math.min(flight.peakRank, rank || 99);
+  $('score').textContent = me.score.toLocaleString(); $('rank').textContent = `#${rank} of ${board.length}`;
+  $('streak').textContent = me.streak >= 2 ? `${me.streak} streak ×${(1 + 0.25 * Math.min(me.streak - 1, 8)).toFixed(2)}` : '';
+  const rows = isTouch || R.w < 600 ? 5 : 8; let html = '';
+  const row = (p, i) => `<li class="${p === me ? 'me' : ''} ${world.aceId === p.id ? 'ace' : ''}"><span class="${world.teamed ? 't' + p.team : ''}">${i + 1}. ${esc((p === me ? (S.name || 'You') : p.name).slice(0, 11))}</span><b>${p.score}</b></li>`;
+  board.slice(0, rows).forEach((p, i) => html += row(p, i)); if (rank > rows) html += row(me, rank - 1);
+  $('board').innerHTML = html;
+  setBar('hpBar', me.hp / P.hp); $('hpBar').classList.toggle('low', me.hp < 35);
+  setBar('enBar', me.energy / 100); $('enBar').classList.toggle('draft', me.drafting);
+  setBar('heatBar', 1 - me.heat); $('heatBar').classList.toggle('hot', me.overheated);
+  $('heatBar').querySelector('span').textContent = me.overheated ? 'OVERHEAT' : 'GUNS';
+  $('missN').textContent = me.missiles; $('flareN').textContent = me.flares;
+  $('btnMissile').classList.toggle('dim', me.missiles === 0); $('btnMissile').classList.toggle('ready', me.locked && me.missiles > 0);
+  $('btnFlare').classList.toggle('dim', me.flares === 0 || me.flareCd > 0);
+  const auto = S.autofire === 'on' || (S.autofire === 'touch' && isTouch); $('btnFire').textContent = auto ? 'GUNS·A' : 'GUNS';
+  if (world.teamed) {
+    if (world.mode === 'blimp') $('teamBar').innerHTML = `<span style="color:${TEAM_COLORS[0]}">▬ ${pct(world.blimps[0])}%</span> &nbsp;blimps&nbsp; <span style="color:${TEAM_COLORS[1]}">${pct(world.blimps[1])}% ▬</span>`;
+    else $('teamBar').innerHTML = `<span style="color:${TEAM_COLORS[0]}">${TEAM_NAMES[0]} ${world.teamScore[0]}</span> – <span style="color:${TEAM_COLORS[1]}">${world.teamScore[1]} ${TEAM_NAMES[1]}</span>`;
+    $('timer').textContent = fmtT(world.timeLeft);
+  }
+  if (!me.alive && world.teamed && !world.over) $('respawn').textContent = `Back in the air in ${Math.ceil(me.respawnT)}…`; else $('respawn').classList.add('hidden');
+  if (me.alive && !me.ctl._wasAlive) $('respawn').classList.add('hidden');
+}
+function setBar(id, f) { $(id).querySelector('i').style.width = Math.max(0, Math.min(1, f)) * 100 + '%'; }
+
+// ---------- loop ----------
+const DT = 1 / 60;
+let lockWas = 0;
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (state === 'play' || state === 'over' || state === 'menu') {
+    acc += dt; let n = 0;
+    while (acc >= DT && n < 4) { if (state === 'play') applyInput(); world.step(DT); acc -= DT; n++; if (state === 'play') handleEvents(); else world.events.length = 0; }
+    if (n === 4) acc = 0;
+    R.update(dt);
+  }
+  if (state === 'play') {
+    if (me.alive) R.follow(me, dt);
+    hudT -= dt; if (hudT <= 0) { hudT = 0.1; hud(); }
+    badgeT -= dt; if (badgeT <= 0) { badgeT = 0.5; checkBadges(); }
+    const warned = me.alive && world.missiles.some(m => m.target === me);
+    $('warn').classList.toggle('hidden', !warned); if (warned) sfx.warn();
+    $('edgeWarn').classList.toggle('hidden', !(me.alive && me.outside));
+    if (me.alive && me.lockOn && me.missiles > 0) { if (me.locked && lockWas !== 2) { sfx.locked(); lockWas = 2; } else if (!me.locked) { if (lockWas !== 1) sfx.lock(); lockWas = 1; } } else lockWas = 0;
+    if (flight.deadAt && performance.now() - flight.deadAt > 1400) { flight.deadAt = 0; gameOver('dead'); }
+    if (flight.roundEndAt && performance.now() - flight.roundEndAt > 1600) { flight.roundEndAt = 0; checkBadges(); gameOver('round'); }
+  } else if (state === 'menu' && world) {
+    const p = world.planes.find(q => q.alive && q.id === world.aceId) || world.planes.find(q => q.alive); if (p) R.follow(p, dt);
+  }
+  if (world) { R.draw(world, me, { edge: me && me.alive && me.outside }); if (state !== 'menu') R.drawMini(world, me); }
+  requestAnimationFrame(frame);
+}
+showMenu();
+requestAnimationFrame(frame);
+
+// test hook
+window.__dog = { get world() { return world; }, get me() { return me; }, get state() { return state; }, S, R, start, grant, pause, resume };

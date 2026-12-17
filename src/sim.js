@@ -1,0 +1,435 @@
+// Dogfight.io simulation: pure logic, no DOM. Runs in the browser and in node (tools/sim.mjs).
+export const MODES = {
+  ffa: { name: 'Free-for-all', short: 'FFA' },
+  teams: { name: 'Teams', short: 'Teams', time: 240 },
+  blimp: { name: 'Protect the Blimp', short: 'Blimp', time: 300 },
+};
+export const DIFFS = {
+  easy: { name: 'Easy', mix: [0.62, 0.32, 0.06] },
+  normal: { name: 'Normal', mix: [0.3, 0.5, 0.2] },
+  hard: { name: 'Hard', mix: [0.08, 0.44, 0.48] },
+};
+export const SKIES = {
+  light: { name: 'Light', bots: 20, size: 4200 },
+  busy: { name: 'Busy', bots: 30, size: 5000 },
+  swarm: { name: 'Swarm', bots: 40, size: 5800 },
+};
+export const SKILL = [
+  { name: 'Rookie', spread: 0.2, react: 0.5, aimErr: 0.3, lead: 0.3, cone: 0.2, fireRange: 600, flare: 0.22, sight: 850, breakHp: 0.2, boostChase: 0.2, missileRate: 0.3, heatCap: 1.0, jink: 0.25, evade: 0.35 },
+  { name: 'Veteran', spread: 0.08, react: 0.26, aimErr: 0.1, lead: 0.8, cone: 0.13, fireRange: 690, flare: 0.6, sight: 1050, breakHp: 0.28, boostChase: 0.6, missileRate: 0.7, heatCap: 0.86, jink: 0.6, evade: 0.7 },
+  { name: 'Ace', spread: 0.03, react: 0.13, aimErr: 0.022, lead: 1, cone: 0.09, fireRange: 760, flare: 0.9, sight: 1250, breakHp: 0.34, boostChase: 1, missileRate: 1, heatCap: 0.78, jink: 0.9, evade: 0.95 },
+];
+export const P = {
+  cruise: 300, boost: 430, slow: 205, accel: 230, turn: 2.7, hp: 100,
+  energyDrain: 30, energyRegen: 11, draftRegen: 36, draftSpeed: 70,
+  bulletSpd: 780, bulletLife: 0.8, bulletDmg: 5, fireInt: 0.1, heatShot: 0.06, heatCool: 0.5, heatResume: 0.3,
+  missileSpd: 660, missileTurn: 2.45, missileLife: 4.6, missileDmg: 62, lockRange: 780, lockCone: 0.42, lockTime: 0.65,
+  flareCd: 1.4, flareLife: 1.7, radius: 15, maxMissiles: 4, maxFlares: 5, startFlares: 3,
+  regenDelay: 5, regen: 4, invuln: 2, assistWindow: 6,
+};
+export const NAMES = ['Biscuit', 'Nimbus', 'Kestrel', 'Paper Tiger', 'Loopy', 'Zephyr', 'Gusty', 'Flapjack', 'Comet', 'Skylark', 'Dart', 'Origami', 'Crane', 'Pip', 'Ruckus', 'Mango', 'Pinwheel', 'Blink', 'Sprocket', 'Tumble', 'Wren', 'Nova', 'Halo', 'Breeze', 'Jinx', 'Kite', 'Fizz', 'Rook', 'Swoop', 'Bandit', 'Sundog', 'Pepper', 'Scout', 'Ziggy', 'Moth', 'Tango', 'Willow', 'Ember', 'Drift', 'Echo', 'Hornet', 'Taffy', 'Noodle', 'Gale', 'Sparrow', 'Pickle'];
+export const BOT_COLORS = ['#e4572e', '#2a9d8f', '#e9c46a', '#f4a261', '#7b6cd9', '#3d8bd9', '#d94f8a', '#58a55c', '#f7f1e3', '#ef8354'];
+export const TEAM_COLORS = ['#3d8bd9', '#e4572e'];
+export const TEAM_NAMES = ['Skyblue', 'Sunset'];
+
+export function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+export const angDiff = (a, b) => { let d = (a - b) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
+const clamp = (v, lo, hi) => v < lo ? lo : v > hi ? hi : v;
+export const turnRate = spd => P.turn * Math.pow(P.cruise / spd, 0.85);
+
+export class World {
+  constructor(opts = {}) {
+    this.mode = opts.mode || 'ffa'; this.diff = opts.diff || 'normal'; this.sky = opts.sky || 'busy';
+    this.R = rng(opts.seed ?? (Math.random() * 1e9) | 0);
+    const sky = SKIES[this.sky]; this.size = sky.size; this.t = 0; this.stepN = 0; this.nextId = 1;
+    this.planes = []; this.bullets = []; this.missiles = []; this.flares = []; this.pickups = []; this.clouds = []; this.blimps = []; this.events = [];
+    this.teamScore = [0, 0]; this.aceId = 0; this.over = false; this.winner = -1;
+    this.timeLeft = MODES[this.mode].time || 0;
+    this.wind = { a: this.R() * Math.PI * 2, s: 10 + this.R() * 8 };
+    this.teamed = this.mode !== 'ffa';
+    this.makeClouds(); this.makePickups(Math.round(sky.bots * 0.75));
+    if (this.mode === 'blimp') this.makeBlimps();
+    const nBots = opts.bots ?? sky.bots, mix = DIFFS[this.diff].mix;
+    const names = NAMES.slice(); for (let i = names.length - 1; i > 0; i--) { const j = (this.R() * (i + 1)) | 0;[names[i], names[j]] = [names[j], names[i]]; }
+    this.player = null;
+    if (!opts.noPlayer) this.player = this.addPlane({ name: opts.name || 'You', isPlayer: true, team: 0, skill: 1, livery: opts.livery || 'classic', trail: opts.trail || 'classic', color: opts.color || '#f7f1e3' });
+    for (let i = 0; i < nBots; i++) {
+      const r = this.R(); const skill = opts.skills ? opts.skills[i % opts.skills.length] : r < mix[0] ? 0 : r < mix[0] + mix[1] ? 1 : 2;
+      const team = this.teamed ? (this.player ? (i % 2 === 0 ? 1 : 0) : i % 2) : -1;
+      this.addPlane({ name: names[i % names.length] + (i >= names.length ? ' ' + (1 + (i / names.length | 0)) : ''), skill, team, color: this.teamed ? TEAM_COLORS[team] : BOT_COLORS[i % BOT_COLORS.length] });
+    }
+    // a team world has player + bots: balance team sizes (player counts for team 0)
+    for (const p of this.planes) this.spawn(p, true);
+    this.assignRoles();
+  }
+  makeClouds() {
+    const n = Math.round(this.size * this.size / 700000);
+    for (let i = 0; i < n; i++) {
+      const c = { x: this.R() * this.size, y: this.R() * this.size, puffs: [], r: 0, seed: (this.R() * 1e9) | 0 };
+      const k = 4 + ((this.R() * 5) | 0), w = 80 + this.R() * 160;
+      for (let j = 0; j < k; j++) { const pr = 45 + this.R() * 55; const px = (this.R() - 0.5) * w * 2, py = (this.R() - 0.5) * w * 0.9; c.puffs.push({ dx: px, dy: py, r: pr }); c.r = Math.max(c.r, Math.hypot(px, py) + pr); }
+      this.clouds.push(c);
+    }
+  }
+  makePickups(n) { for (let i = 0; i < n; i++) { const p = { x: 0, y: 0, kind: 'missile', live: true, t: 0, id: i }; this.placePickup(p); this.pickups.push(p); } }
+  placePickup(p) {
+    const r = this.R(); p.kind = r < 0.36 ? 'missile' : r < 0.6 ? 'flare' : r < 0.86 ? 'repair' : 'star';
+    p.x = 200 + this.R() * (this.size - 400); p.y = 200 + this.R() * (this.size - 400); p.live = true;
+  }
+  makeBlimps() {
+    for (let t = 0; t < 2; t++) {
+      const cx = this.size * (t ? 0.75 : 0.25), cy = this.size * 0.5;
+      this.blimps.push({ team: t, x: cx, y: cy, cx, cy, orbit: 260, ph: t * Math.PI, a: 0, hp: 2000, maxHp: 2000, fireCd: 0, alive: true, hitT: -9 });
+    }
+  }
+  addPlane(o) {
+    const p = {
+      id: this.nextId++, name: o.name, isPlayer: !!o.isPlayer, team: o.team ?? -1, skill: o.skill ?? 1, livery: o.livery || 'classic', trail: o.trail || 'classic', color: o.color,
+      x: 0, y: 0, a: 0, spd: P.cruise, vx: 0, vy: 0, hp: P.hp, energy: 100, heat: 0, overheated: false, missiles: 0, flares: P.startFlares,
+      fireCd: 0, missileCd: 0, flareCd: 0, lockT: 0, lockOn: null, locked: false, alive: false, respawnT: 0, invuln: 0,
+      score: 0, kills: 0, deaths: 0, streak: 0, bestStreak: 0, inCloud: false, drafting: false, boosting: false, lastDmgT: -99, hitters: new Map(),
+      trailPts: [], trailT: 0, ctl: { heading: null, turn: 0, boost: false, fire: false, missile: false, flare: false, brake: false },
+      ai: { next: 0, mode: 'roam', target: null, wp: null, err: 0, jinkT: 0, jinkDir: 1, boost: false, missileOk: false, role: 'fight' },
+      life: null,
+    };
+    this.planes.push(p); return p;
+  }
+  spawn(p, first) {
+    let best = null, bd = -1;
+    for (let k = 0; k < 10; k++) {
+      let x, y;
+      if (this.teamed && this.mode === 'blimp' && this.blimps[p.team]) { const b = this.blimps[p.team]; x = b.x + (this.R() - 0.5) * 900; y = b.y + (this.R() - 0.5) * 900; }
+      else if (this.teamed) { x = (p.team ? 0.62 + this.R() * 0.3 : 0.08 + this.R() * 0.3) * this.size; y = (0.1 + this.R() * 0.8) * this.size; }
+      else { x = 300 + this.R() * (this.size - 600); y = 300 + this.R() * (this.size - 600); }
+      x = clamp(x, 200, this.size - 200); y = clamp(y, 200, this.size - 200);
+      let nd = 1e9; for (const q of this.planes) if (q !== p && q.alive && this.enemies(p, q)) nd = Math.min(nd, Math.hypot(q.x - x, q.y - y));
+      if (nd > bd) { bd = nd; best = [x, y]; }
+    }
+    p.x = best[0]; p.y = best[1]; p.a = Math.atan2(this.size / 2 - p.y, this.size / 2 - p.x) + (this.R() - 0.5);
+    p.spd = P.cruise; p.hp = P.hp; p.energy = 100; p.heat = 0; p.overheated = false; p.missiles = 0; p.flares = P.startFlares;
+    p.alive = true; p.invuln = first ? 3 : P.invuln; p.streak = 0; p.trailPts = []; p.hitters.clear(); p.lockT = 0; p.lockOn = null; p.locked = false;
+    p.ai.mode = 'roam'; p.ai.target = null; p.ai.next = this.t + 0.2;
+    if (!this.teamed) { p.score = 0; p.kills = 0; }
+    p.life = { t0: this.t, kills: 0, bestStreak: 0, draftT: 0, cloudT: 0, pickups: 0, missileKills: 0, overheated: false, aceT: 0, flareSaves: 0, blimpDmg: 0, lowHpKill: false, coolKills: 0, aceKill: false };
+  }
+  enemies(a, b) { return a !== b && (!this.teamed || a.team !== b.team); }
+  inCloud(x, y) {
+    for (const c of this.clouds) {
+      const dx = x - c.x, dy = y - c.y; if (dx * dx + dy * dy > c.r * c.r) continue;
+      for (const q of c.puffs) { const ex = dx - q.dx, ey = dy - q.dy, rr = q.r * 0.82; if (ex * ex + ey * ey < rr * rr) return true; }
+    }
+    return false;
+  }
+  emit(e) { this.events.push(e); }
+
+  step(dt) {
+    if (this.over) return;
+    this.t += dt; this.stepN++;
+    const wvx = Math.cos(this.wind.a) * this.wind.s, wvy = Math.sin(this.wind.a) * this.wind.s;
+    for (const c of this.clouds) { c.x += wvx * dt; c.y += wvy * dt; if (c.x < -300) c.x += this.size + 600; if (c.x > this.size + 300) c.x -= this.size + 600; if (c.y < -300) c.y += this.size + 600; if (c.y > this.size + 300) c.y -= this.size + 600; }
+    for (const b of this.blimps) this.stepBlimp(b, dt);
+    for (const p of this.planes) {
+      if (!p.alive) { if (p.respawnT > 0) { p.respawnT -= dt; if (p.respawnT <= 0) this.spawn(p); } continue; }
+      if (!p.isPlayer) this.think(p, dt);
+      this.fly(p, dt);
+    }
+    if (this.stepN % 3 === 0) this.checkDrafts();
+    if (this.stepN % 6 === 0) { for (const p of this.planes) if (p.alive) p.inCloud = this.inCloud(p.x, p.y); this.updateAce(); }
+    this.stepBullets(dt); this.stepMissiles(dt); this.stepFlares(dt); this.stepPickups(dt);
+    if (this.timeLeft > 0) { this.timeLeft -= dt; if (this.timeLeft <= 0) { this.timeLeft = 0; this.endRound(); } }
+  }
+
+  fly(p, dt) {
+    const c = p.ctl;
+    p.invuln = Math.max(0, p.invuln - dt);
+    let turn = c.turn || 0;
+    if (c.heading != null) turn = clamp(angDiff(c.heading, p.a) * 3, -1, 1);
+    // edges: soft wall pushes heading back to the middle
+    const m = 120, s = this.size; p.outside = p.x < m || p.y < m || p.x > s - m || p.y > s - m;
+    if (p.outside) { const home = Math.atan2(s / 2 - p.y, s / 2 - p.x); const d = angDiff(home, p.a); if (Math.abs(d) > 0.4 || p.x < -150 || p.y < -150 || p.x > s + 150 || p.y > s + 150) turn = clamp(d * 3, -1, 1); }
+    const wantBoost = c.boost && p.energy > 0.5;
+    p.boosting = wantBoost;
+    let tgt = wantBoost ? P.boost : c.brake ? P.slow : P.cruise;
+    const at = Math.abs(turn); if (at > 0.5 && !wantBoost) tgt -= (at - 0.5) * 2 * (tgt - P.slow) * 0.75;
+    if (p.drafting) tgt += P.draftSpeed;
+    p.spd += clamp(tgt - p.spd, -P.accel * dt * 1.3, P.accel * dt);
+    p.a += turn * turnRate(p.spd) * dt;
+    p.vx = Math.cos(p.a) * p.spd; p.vy = Math.sin(p.a) * p.spd; p.x += p.vx * dt; p.y += p.vy * dt;
+    if (wantBoost) p.energy = Math.max(0, p.energy - P.energyDrain * dt); else p.energy = Math.min(100, p.energy + P.energyRegen * dt);
+    if (p.drafting) { p.energy = Math.min(100, p.energy + P.draftRegen * dt); p.life.draftT += dt; }
+    if (p.inCloud) p.life.cloudT += dt;
+    if (this.aceId === p.id) p.life.aceT += dt;
+    // heat
+    p.heat = Math.max(0, p.heat - P.heatCool * dt * (p.overheated ? 0.8 : 1));
+    if (p.overheated && p.heat <= P.heatResume) p.overheated = false;
+    p.fireCd -= dt; p.missileCd -= dt; p.flareCd -= dt;
+    if (c.fire && !p.overheated && p.fireCd <= 0) this.shoot(p);
+    // regen
+    if (this.t - p.lastDmgT > P.regenDelay && p.hp < P.hp) p.hp = Math.min(P.hp, p.hp + P.regen * dt);
+    // lock-on
+    if (p.missiles > 0) this.updateLock(p, dt); else { p.lockT = 0; p.lockOn = null; p.locked = false; }
+    if (c.missile) { c.missile = false; this.fireMissile(p); }
+    if (c.flare) { c.flare = false; this.dropFlare(p); }
+    // contrail
+    p.trailT -= dt; if (p.trailT <= 0) { p.trailT = 0.05; p.trailPts.push({ x: p.x - Math.cos(p.a) * 14, y: p.y - Math.sin(p.a) * 14, t: this.t, b: p.boosting }); if (p.trailPts.length > 26) p.trailPts.shift(); }
+  }
+  shoot(p) {
+    if (p.invuln > 0) p.invuln = 0;
+    p.fireCd = P.fireInt; p.heat += P.heatShot; p.shots = (p.shots || 0) + 1;
+    if (p.heat >= 1) { p.heat = 1; p.overheated = true; if (p.life) p.life.overheated = true; this.emit({ type: 'overheat', p }); }
+    const spread = (this.R() - 0.5) * (p.isPlayer ? 0.04 : SKILL[p.skill].spread), a = p.a + spread, sp = P.bulletSpd + p.spd * 0.6;
+    const side = (this.stepN & 1) ? 6 : -6, nx = p.x + Math.cos(p.a) * 18 - Math.sin(p.a) * side, ny = p.y + Math.sin(p.a) * 18 + Math.cos(p.a) * side;
+    this.bullets.push({ x: nx, y: ny, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: P.bulletLife, owner: p, team: p.team, dmg: P.bulletDmg, turret: false });
+    this.emit({ type: 'shot', p });
+  }
+  updateLock(p, dt) {
+    let best = null, bd = 1e9;
+    for (const q of this.planes) {
+      if (!q.alive || !this.enemies(p, q) || q.inCloud || q.invuln > 0) continue;
+      const dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy); if (d > P.lockRange) continue;
+      const off = Math.abs(angDiff(Math.atan2(dy, dx), p.a)); if (off > P.lockCone) continue;
+      const sc = d + off * 600; if (sc < bd) { bd = sc; best = q; }
+    }
+    if (best && best === p.lockOn) p.lockT += dt; else { p.lockOn = best; p.lockT = 0; }
+    p.locked = !!best && p.lockT >= P.lockTime;
+  }
+  fireMissile(p) {
+    if (p.missiles <= 0 || p.missileCd > 0) return false;
+    p.missiles--; p.missileCd = 0.6; if (p.invuln > 0) p.invuln = 0;
+    const target = p.locked ? p.lockOn : (p.isPlayer ? p.lockOn : null);
+    this.missiles.push({ x: p.x + Math.cos(p.a) * 16, y: p.y + Math.sin(p.a) * 16, a: p.a, spd: p.spd + 60, life: P.missileLife, owner: p, team: p.team, target, decoyed: false, smokeT: 0 });
+    if (target && target.isPlayer !== undefined) this.emit({ type: 'missileAt', p: target, from: p });
+    this.emit({ type: 'missile', p }); return true;
+  }
+  dropFlare(p) {
+    if (p.flares <= 0 || p.flareCd > 0) return false;
+    p.flares--; p.flareCd = P.flareCd;
+    const f = { x: p.x - Math.cos(p.a) * 16, y: p.y - Math.sin(p.a) * 16, vx: -Math.cos(p.a) * 60 + (this.R() - 0.5) * 80, vy: -Math.sin(p.a) * 60 + (this.R() - 0.5) * 80, life: P.flareLife, owner: p, isFlare: true };
+    this.flares.push(f);
+    let saved = 0;
+    for (const m of this.missiles) if (m.target === p && Math.hypot(m.x - p.x, m.y - p.y) < 950 && this.R() < (p.isPlayer ? 0.95 : 0.9)) { m.target = f; m.decoyed = true; saved++; }
+    if (saved && p.life) p.life.flareSaves += saved;
+    this.emit({ type: 'flare', p, saved }); return true;
+  }
+  checkDrafts() {
+    const t = this.t;
+    for (const p of this.planes) {
+      if (!p.alive) continue; let d = false;
+      for (const q of this.planes) {
+        if (q === p || !q.alive) continue; const dx = q.x - p.x, dy = q.y - p.y; if (dx * dx + dy * dy > 520 * 520) continue;
+        if (Math.abs(angDiff(p.a, q.a)) > 0.75) continue;
+        for (const pt of q.trailPts) { const age = t - pt.t; if (age < 0.12 || age > 1.25) continue; const ex = pt.x - p.x, ey = pt.y - p.y; if (ex * ex + ey * ey < 40 * 40) { d = true; break; } }
+        if (d) break;
+      }
+      p.drafting = d;
+    }
+  }
+  updateAce() {
+    let best = null; for (const p of this.planes) if (p.alive && p.score > 0 && (!best || p.score > best.score)) best = p;
+    const id = best ? best.id : 0; if (id !== this.aceId) { this.aceId = id; if (best) this.emit({ type: 'ace', p: best }); }
+  }
+  damage(target, dmg, src, kind) {
+    if (!target.alive || target.invuln > 0) return;
+    target.hp -= dmg; target.lastDmgT = this.t; if (src) target.hitters.set(src.id, this.t);
+    this.emit({ type: 'hit', p: target, src, dmg, kind });
+    if (!target.isPlayer && kind === 'gun' && target.ai.mode !== 'jink' && target.ai.mode !== 'evade') {
+      const sk = SKILL[target.skill]; if (this.R() < sk.jink * 0.25) { target.ai.mode = 'jink'; target.ai.jinkT = 0.3 + this.R() * 0.4; target.ai.next = this.t + 0.5 + sk.react; }
+    }
+    if (target.hp <= 0) this.kill(target, src, kind);
+  }
+  kill(v, k, kind) {
+    v.alive = false; v.deaths++; v.hp = 0;
+    const wasAce = this.aceId === v.id;
+    this.emit({ type: 'explode', x: v.x, y: v.y, p: v });
+    let pts = 0;
+    if (k && k !== v && k.alive !== undefined) {
+      k.kills++; k.totalKills = (k.totalKills || 0) + 1; k.streak++; k.bestStreak = Math.max(k.bestStreak, k.streak);
+      pts = Math.round(100 * (1 + 0.25 * Math.min(k.streak - 1, 8))) + (wasAce ? 150 : 0);
+      k.score += pts;
+      if (k.life) {
+        k.life.kills++; k.life.bestStreak = Math.max(k.life.bestStreak, k.streak);
+        if (kind === 'missile') k.life.missileKills++;
+        if (k.hp < P.hp * 0.2) k.life.lowHpKill = true;
+        if (!k.life.overheated) k.life.coolKills++;
+        if (wasAce) k.life.aceKill = true;
+      }
+      if (this.teamed) this.teamScore[k.team]++;
+      if (k.streak >= 2) this.emit({ type: 'streak', p: k, n: k.streak });
+      for (const [id, t] of v.hitters) { if (id === k.id || this.t - t > P.assistWindow) continue; const a = this.planes.find(q => q.id === id); if (a && a.alive) { a.score += 40; this.emit({ type: 'assist', p: a, v }); } }
+    }
+    this.emit({ type: 'kill', killer: k, victim: v, kind, pts, wasAce });
+    if (v.isPlayer && !this.teamed) { this.emit({ type: 'playerDead', p: v, killer: k }); v.respawnT = 0; }
+    else v.respawnT = v.isPlayer ? 3 : 2.5 + this.R() * 2.5;
+  }
+  stepBullets(dt) {
+    const out = [];
+    for (const b of this.bullets) {
+      b.x += b.vx * dt; b.y += b.vy * dt; b.life -= dt; if (b.life <= 0) continue;
+      let hit = false;
+      for (const q of this.planes) {
+        if (!q.alive || q === b.owner) continue; if (this.teamed ? q.team === b.team : false) continue;
+        const dx = q.x - b.x, dy = q.y - b.y; if (dx * dx + dy * dy < (P.radius + 1) ** 2) { if (b.owner) b.owner.hits = (b.owner.hits || 0) + 1; this.damage(q, b.dmg, b.owner, 'gun'); hit = true; break; }
+      }
+      if (!hit) for (const bl of this.blimps) { if (!bl.alive || bl.team === b.team) continue; if (this.inBlimp(bl, b.x, b.y)) { this.hitBlimp(bl, b.dmg, b.owner); hit = true; break; } }
+      if (!hit) out.push(b);
+    }
+    this.bullets = out;
+  }
+  stepMissiles(dt) {
+    const out = [];
+    for (const m of this.missiles) {
+      m.life -= dt; if (m.life <= 0) { this.emit({ type: 'fizz', x: m.x, y: m.y }); continue; }
+      const t = m.target;
+      if (t && !t.isFlare && (!t.alive || t.inCloud)) m.target = null;
+      if (t && t.isFlare && t.life <= 0) m.target = null;
+      if (m.target) { const want = Math.atan2(m.target.y - m.y, m.target.x - m.x); m.a += clamp(angDiff(want, m.a), -P.missileTurn * dt, P.missileTurn * dt); }
+      m.spd = Math.min(P.missileSpd, m.spd + 500 * dt);
+      m.x += Math.cos(m.a) * m.spd * dt; m.y += Math.sin(m.a) * m.spd * dt;
+      let hit = false;
+      if (m.target && m.target.isFlare) { if (Math.hypot(m.target.x - m.x, m.target.y - m.y) < 24) { hit = true; this.emit({ type: 'explode', x: m.x, y: m.y, small: true }); } }
+      if (!hit) for (const q of this.planes) {
+        if (!q.alive || q === m.owner || (this.teamed && q.team === m.team)) continue;
+        if (Math.hypot(q.x - m.x, q.y - m.y) < 22) { this.damage(q, P.missileDmg, m.owner, 'missile'); this.emit({ type: 'explode', x: m.x, y: m.y, small: true }); hit = true; break; }
+      }
+      if (!hit) for (const bl of this.blimps) { if (bl.alive && bl.team !== m.team && this.inBlimp(bl, m.x, m.y)) { this.hitBlimp(bl, P.missileDmg * 1.5, m.owner); this.emit({ type: 'explode', x: m.x, y: m.y, small: true }); hit = true; break; } }
+      if (!hit) out.push(m);
+    }
+    this.missiles = out;
+  }
+  stepFlares(dt) { for (const f of this.flares) { f.x += f.vx * dt; f.y += f.vy * dt; f.vx *= 0.98; f.vy *= 0.98; f.life -= dt; } this.flares = this.flares.filter(f => f.life > 0); }
+  stepPickups(dt) {
+    for (const k of this.pickups) {
+      if (!k.live) { k.t -= dt; if (k.t <= 0) this.placePickup(k); continue; }
+      for (const p of this.planes) {
+        if (!p.alive) continue; const dx = p.x - k.x, dy = p.y - k.y; if (dx * dx + dy * dy > 34 * 34) continue;
+        let used = true;
+        if (k.kind === 'missile') { if (p.missiles >= P.maxMissiles) used = false; else p.missiles = Math.min(P.maxMissiles, p.missiles + 2); }
+        else if (k.kind === 'flare') { if (p.flares >= P.maxFlares) used = false; else p.flares = Math.min(P.maxFlares, p.flares + 2); }
+        else if (k.kind === 'repair') { if (p.hp >= P.hp) used = false; else p.hp = Math.min(P.hp, p.hp + 45); }
+        else { p.score += 25; p.energy = 100; }
+        if (!used) continue;
+        k.live = false; k.t = 5 + this.R() * 4; if (p.life) p.life.pickups++;
+        this.emit({ type: 'pickup', p, kind: k.kind, x: k.x, y: k.y }); break;
+      }
+    }
+  }
+  // ---- blimps ----
+  inBlimp(b, x, y) { const dx = x - b.x, dy = y - b.y, c = Math.cos(-b.a), s = Math.sin(-b.a), lx = dx * c - dy * s, ly = dx * s + dy * c; return (lx / 118) ** 2 + (ly / 44) ** 2 < 1; }
+  hitBlimp(b, dmg, src) {
+    if (!b.alive) return; b.hp -= dmg; b.hitT = this.t;
+    if (src && src.life) { src.life.blimpDmg += dmg; src.blimpBank = (src.blimpBank || 0) + dmg; while (src.blimpBank >= 25) { src.blimpBank -= 25; src.score += 10; } }
+    this.emit({ type: 'blimpHit', b, src });
+    if (b.hp <= 0) { b.hp = 0; b.alive = false; this.emit({ type: 'explode', x: b.x, y: b.y, big: true }); this.emit({ type: 'blimpDown', b, src }); if (src) src.score += 300; this.endRound(1 - b.team); }
+  }
+  stepBlimp(b, dt) {
+    if (!b.alive) return;
+    b.ph += dt * 0.09; const nx = b.cx + Math.cos(b.ph) * b.orbit, ny = b.cy + Math.sin(b.ph) * b.orbit * 0.7;
+    b.a = Math.atan2(ny - b.y, nx - b.x) || b.a; b.x = nx; b.y = ny;
+    b.fireCd -= dt; if (b.fireCd > 0) return;
+    let best = null, bd = 560;
+    for (const q of this.planes) { if (!q.alive || q.team === b.team || q.invuln > 0) continue; const d = Math.hypot(q.x - b.x, q.y - b.y); if (d < bd) { bd = d; best = q; } }
+    if (!best) { b.fireCd = 0.3; return; }
+    b.fireCd = 0.32; const sp = 620, tt = bd / sp, ax = best.x + best.vx * tt * 0.8, ay = best.y + best.vy * tt * 0.8, a = Math.atan2(ay - b.y, ax - b.x) + (this.R() - 0.5) * 0.18;
+    this.bullets.push({ x: b.x, y: b.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 1.0, owner: null, team: b.team, dmg: 5, turret: true });
+  }
+  endRound(winner) {
+    if (this.over || this.mode === 'ffa') return;
+    if (winner === undefined) {
+      if (this.mode === 'blimp') { const a = this.blimps[0].hp / this.blimps[0].maxHp, b = this.blimps[1].hp / this.blimps[1].maxHp; winner = a > b ? 0 : b > a ? 1 : -1; }
+      else winner = this.teamScore[0] > this.teamScore[1] ? 0 : this.teamScore[1] > this.teamScore[0] ? 1 : -1;
+    }
+    this.over = true; this.winner = winner; this.emit({ type: 'roundEnd', winner });
+  }
+
+  // ---- bots ----
+  think(p, dt) {
+    const sk = SKILL[p.skill], ai = p.ai, c = p.ctl;
+    // incoming missiles: react every step (aces) but only decide on flares once per missile
+    let inc = null, incD = 1e9;
+    for (const m of this.missiles) if (m.target === p) { const d = Math.hypot(m.x - p.x, m.y - p.y); if (d < incD) { incD = d; inc = m; } }
+    if (inc && !inc.seenBy) {
+      inc.seenBy = true;
+      if (incD < 900 && p.flares > 0 && this.R() < sk.flare) { ai.flareAt = this.t + sk.react * (0.6 + this.R()); }
+    }
+    if (ai.flareAt && this.t >= ai.flareAt) { ai.flareAt = 0; c.flare = true; }
+    if (this.t >= ai.next) this.decide(p, sk, inc, incD);
+    const s = this.size;
+    c.boost = false; c.fire = false; c.brake = false; c.turn = 0; c.heading = null;
+    if (ai.mode === 'evade' && inc) {
+      const away = Math.atan2(p.y - inc.y, p.x - inc.x); c.heading = away + ai.jinkDir * 1.45; c.boost = incD > 260; c.brake = incD <= 260;
+    } else if (ai.mode === 'jink') {
+      ai.jinkT -= dt; if (ai.jinkT <= 0) { ai.jinkDir *= -1; ai.jinkT = 0.35 + this.R() * 0.5; }
+      c.turn = ai.jinkDir; c.boost = p.energy > 15;
+    } else if (ai.mode === 'break') {
+      const th = ai.threat; const tgt = ai.wp;
+      if (tgt) c.heading = Math.atan2(tgt.y - p.y, tgt.x - p.x); else if (th) c.heading = Math.atan2(p.y - th.y, p.x - th.x);
+      c.boost = p.energy > 30 && !!th && Math.hypot(th.x - p.x, th.y - p.y) < 600;
+    } else if (ai.mode === 'chase' && ai.target) {
+      const t = ai.target, isB = !!t.maxHp && t.orbit !== undefined;
+      if (isB ? !t.alive : !t.alive) { ai.mode = 'roam'; ai.target = null; }
+      else {
+        const dx = t.x - p.x, dy = t.y - p.y, d = Math.hypot(dx, dy);
+        const tvx = isB ? 0 : t.vx, tvy = isB ? 0 : t.vy;
+        const tt = d / (P.bulletSpd + p.spd * 0.6) * sk.lead, ax = t.x + tvx * tt, ay = t.y + tvy * tt;
+        const aimA = Math.atan2(ay - p.y, ax - p.x), off = Math.abs(angDiff(aimA + ai.err, p.a));
+        c.heading = aimA + ai.err;
+        if (isB && d < 260) c.heading = aimA + 1.2; // don't ram the blimp
+        const range = isB ? 650 : sk.fireRange, cone = isB ? 0.25 : sk.cone + 9 / Math.max(d, 60);
+        c.fire = d < range && off < cone && p.heat < sk.heatCap && !p.overheated;
+        c.boost = ai.boost && d > 480 && p.energy > 30;
+        c.brake = !isB && p.skill > 0 && (p.skill === 2 ? d < 420 && off > 0.45 : d < 240 && off > 0.9); // tighten the turn when overshooting
+        if (p.locked && ai.missileOk && p.lockOn === t) { c.missile = true; ai.missileOk = false; }
+      }
+    } else {
+      if (!ai.wp || Math.hypot(ai.wp.x - p.x, ai.wp.y - p.y) < 80 || (ai.wp.kind && !ai.wp.live)) ai.wp = this.pickWaypoint(p);
+      c.heading = Math.atan2(ai.wp.y - p.y, ai.wp.x - p.x);
+    }
+    if (p.x < 220 || p.y < 220 || p.x > s - 220 || p.y > s - 220) { const home = Math.atan2(s / 2 - p.y, s / 2 - p.x); if (c.heading == null || Math.abs(angDiff(home, c.heading)) > 1.4) { c.heading = home; c.turn = 0; } }
+  }
+  decide(p, sk, inc, incD) {
+    const ai = p.ai; ai.next = this.t + sk.react * (0.7 + this.R() * 0.6);
+    ai.err = (this.R() - 0.5) * 2 * sk.aimErr;
+    if (inc && incD < 700 && this.R() < sk.evade) { ai.mode = 'evade'; if (this.R() < 0.5) ai.jinkDir *= -1; return; }
+    // someone on my tail?
+    let tail = null;
+    for (const q of this.planes) {
+      if (!q.alive || !this.enemies(p, q)) continue; const dx = p.x - q.x, dy = p.y - q.y, d = Math.hypot(dx, dy); if (d > 430) continue;
+      const behind = Math.abs(angDiff(Math.atan2(-dy, -dx), p.a)) > 2.1, pointing = Math.abs(angDiff(Math.atan2(dy, dx), q.a)) < 0.35;
+      if (behind && pointing) { tail = q; break; }
+    }
+    if (tail && this.R() < sk.jink * (p.hp < P.hp * 0.95 ? 1 : 0.5)) { ai.mode = 'jink'; ai.jinkT = 0.4 + this.R() * 0.6; return; }
+    // break off when hurt
+    if (p.hp < P.hp * sk.breakHp) {
+      ai.mode = 'break'; ai.threat = this.nearestEnemy(p, 900); ai.wp = null;
+      let bd = 1300; for (const k of this.pickups) if (k.live && k.kind === 'repair') { const d = Math.hypot(k.x - p.x, k.y - p.y); if (d < bd) { bd = d; ai.wp = k; } }
+      return;
+    }
+    // choose target
+    let best = null, bs = 1e9;
+    const teamBlimp = this.mode === 'blimp';
+    for (const q of this.planes) {
+      if (!q.alive || !this.enemies(p, q)) continue;
+      const dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy);
+      if (d > sk.sight || (q.inCloud && d > 200)) continue;
+      const off = Math.abs(angDiff(Math.atan2(dy, dx), p.a)), facing = Math.abs(angDiff(Math.atan2(-dy, -dx), q.a)) < 0.5;
+      let sc = d + off * 260 + (facing ? [0, 150, 380][p.skill] : 0) - (this.aceId === q.id ? 220 : 0) - (q.hp < 40 ? 160 : 0) + (q.invuln > 0 ? 600 : 0) - (q === ai.target ? 180 : 0) - (q.isPlayer ? [0, 20, 50][p.skill] : 0);
+      if (teamBlimp) { const mine = this.blimps[p.team]; if (mine && Math.hypot(q.x - mine.x, q.y - mine.y) < 900) sc -= 250; }
+      if (sc < bs) { bs = sc; best = q; }
+    }
+    if (teamBlimp && ai.role === 'attack') {
+      const eb = this.blimps[1 - p.team]; if (eb && eb.alive && (!best || bs > 450)) best = eb;
+    }
+    if (best) { ai.mode = 'chase'; ai.target = best; ai.boost = this.R() < sk.boostChase; ai.missileOk = this.R() < sk.missileRate; }
+    else { ai.mode = 'roam'; ai.target = null; }
+  }
+  nearestEnemy(p, max) { let b = null, bd = max; for (const q of this.planes) { if (!q.alive || !this.enemies(p, q)) continue; const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < bd) { bd = d; b = q; } } return b; }
+  pickWaypoint(p) {
+    let best = null, bd = 1500;
+    for (const k of this.pickups) { if (!k.live) continue; if (k.kind === 'missile' && p.missiles >= P.maxMissiles) continue; if (k.kind === 'repair' && p.hp > 80) continue; const d = Math.hypot(k.x - p.x, k.y - p.y); if (d < bd) { bd = d; best = k; } }
+    if (best && this.R() < 0.75) return best;
+    if (this.mode === 'blimp') { const eb = this.blimps[1 - p.team]; if (eb && eb.alive && p.ai.role === 'attack') return { x: eb.x, y: eb.y }; }
+    return { x: 300 + this.R() * (this.size - 600), y: 300 + this.R() * (this.size - 600) };
+  }
+  assignRoles() { if (this.mode !== 'blimp') return; let i = 0; for (const p of this.planes) if (!p.isPlayer) p.ai.role = (i++ % 5 < 2) ? 'attack' : 'fight'; }
+  leaderboard() { return this.planes.filter(p => p.alive || p.isPlayer || this.teamed).sort((a, b) => b.score - a.score); }
+}

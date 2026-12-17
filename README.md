@@ -1,0 +1,19 @@
+# Dogfight.io
+
+A top-down paper-plane dogfight arena for the browser. You against 20–40 bot pilots, no server, no accounts.
+
+**Play:** https://zach-shirley.github.io/dogfight/
+
+- Planes always fly forward. Steer with one thumb (drag anywhere) or the mouse.
+- Hard turns bleed speed but tighten your turn; boost is fast but wide and burns energy.
+- **Slipstream:** fly inside another plane's contrail to refill boost and gain speed.
+- Guns overheat. Homing missiles come from pickups and need a lock; flares pull them away. Clouds hide you from the minimap and break locks.
+- Streaks multiply score; the leader is the ace ★ and becomes everyone's target.
+- Modes: Free-for-all, Teams, Protect the Blimp. Easy / Normal / Hard bot mixes, Light / Busy / Swarm skies.
+- 20 badges unlock liveries and contrails.
+
+Plain HTML, CSS and ES modules, no build step. Runs from any sub-path (`/play/dogfight/`): relative URLs, storage keys prefixed `dogfight.`, no service worker.
+
+`node tools/sim.mjs [mode] [diff] [sky] [seconds] [seeds]` runs headless all-bot rounds and prints balance numbers.
+
+All rights reserved; source is public to read.

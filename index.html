@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#f3e6c8">
+<title>Dogfight.io</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="hud" class="hidden">
+  <div id="topL">
+    <div id="scoreBox"><b id="score">0</b><span id="rank">#1</span></div>
+    <div id="streak"></div>
+    <canvas id="mini"></canvas>
+  </div>
+  <div id="topC">
+    <div class="bar" id="hpBar"><i></i><span>HULL</span></div>
+    <div class="bar" id="enBar"><i></i><span>BOOST</span></div>
+    <div class="bar" id="heatBar"><i></i><span>GUNS</span></div>
+    <div id="teamBar" class="hidden"></div>
+    <div id="timer" class="hidden"></div>
+  </div>
+  <div id="topR">
+    <div class="iconRow"><button id="muteBtn" class="icon" aria-label="Mute">🔊</button><button id="pauseBtn" class="icon" aria-label="Pause">❚❚</button></div>
+    <ol id="board"></ol>
+  </div>
+  <div id="feed"></div>
+  <div id="banner"></div>
+  <div id="warn" class="hidden">MISSILE!</div>
+  <div id="edgeWarn" class="hidden">Turn back to the arena</div>
+  <div id="respawn" class="hidden"></div>
+  <div id="tip" class="hidden"></div>
+  <div id="stick" class="hidden"><div id="knob"></div></div>
+  <div id="pads">
+    <button id="btnFlare" class="pad small">FLARE<em id="flareN">3</em></button>
+    <button id="btnMissile" class="pad small">MISSILE<em id="missN">0</em></button>
+    <button id="btnFire" class="pad small">GUNS</button>
+    <button id="btnBoost" class="pad big">BOOST</button>
+  </div>
+  <div id="deskKeys">Mouse steer · Click guns · Right-click/Shift boost · S brake · E missile · F flare · P pause</div>
+</div>
+
+<div id="menu" class="overlay">
+  <div class="poster">
+    <div class="sun"></div>
+    <h1>DOGFIGHT<span>.io</span></h1>
+    <p class="tag">Paper planes. Real grudges.</p>
+    <button id="play" class="cta">TAKE OFF</button>
+    <input id="name" maxlength="14" placeholder="Pilot name" autocomplete="off" spellcheck="false">
+    <div class="chips" id="modes"></div>
+    <div class="chips" id="diffs"></div>
+    <div class="chips" id="skies"></div>
+    <p id="bestLine"></p>
+    <div class="row"><button id="hangarBtn" class="btn">Hangar</button><button id="badgesBtn" class="btn">Badges <b id="badgeCount"></b></button><button id="helpBtn" class="btn">How to fly</button></div>
+  </div>
+</div>
+
+<div id="hangar" class="overlay hidden"><div class="panel">
+  <h2>Hangar</h2>
+  <div id="hangarPreview"><canvas id="previewCv" width="300" height="140"></canvas></div>
+  <h3>Paint</h3><div id="colorGrid" class="grid colors"></div>
+  <h3>Livery</h3><div id="liveryGrid" class="grid"></div>
+  <h3>Contrail</h3><div id="trailGrid" class="grid"></div>
+  <button class="btn close">Done</button>
+</div></div>
+
+<div id="badges" class="overlay hidden"><div class="panel">
+  <h2>Badges</h2><p class="sub">Each badge unlocks a livery or contrail.</p>
+  <div id="badgeList"></div>
+  <div id="statLine" class="sub"></div>
+  <button class="btn close">Done</button>
+</div></div>
+
+<div id="help" class="overlay hidden"><div class="panel">
+  <h2>How to fly</h2>
+  <ul class="helpList">
+    <li><b>Steer:</b> drag anywhere with one thumb (phone), or point the mouse (desktop). Planes never stop.</li>
+    <li><b>Guns</b> fire on their own when an enemy is in your sights (touch). On desktop, click or hold Space. They overheat: let them cool.</li>
+    <li><b>Turning hard</b> bleeds speed but tightens your turn. <b>Brake</b> (S) turns tighter still. <b>Boost</b> is fast but turns wide and burns energy.</li>
+    <li><b>Slipstream:</b> fly inside another plane's contrail to refill boost and gain speed. Chasing pays.</li>
+    <li><b>Missiles</b> come from red pickups. Keep a target in your nose until the reticle locks, then fire.</li>
+    <li><b>Flares</b> pull locked missiles away. Use them when the MISSILE! warning sounds.</li>
+    <li><b>Clouds</b> hide you from the minimap and break missile locks.</li>
+    <li>Streaks multiply your score. Lead the board to become the <b>ace</b> ★, and everyone hunts you.</li>
+  </ul>
+  <button class="btn close">Got it</button>
+</div></div>
+
+<div id="pause" class="overlay hidden"><div class="panel small">
+  <h2>Paused</h2>
+  <button id="resume" class="cta">Resume</button>
+  <div class="row"><button id="autofireBtn" class="btn"></button><button id="muteBtn2" class="btn"></button></div>
+  <button id="quit" class="btn">Quit to menu</button>
+</div></div>
+
+<div id="over" class="overlay hidden"><div class="panel small">
+  <h2 id="overTitle">Shot down</h2>
+  <p id="overSub" class="sub"></p>
+  <div id="overStats"></div>
+  <div id="overBadges"></div>
+  <button id="again" class="cta">Fly again</button>
+  <div class="row"><button id="overHangar" class="btn">Hangar</button><button id="overMenu" class="btn">Menu</button></div>
+</div></div>
+
+<div id="toast"></div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
