@@ -90,8 +90,8 @@ export class Renderer {
     // blimps (below planes, they fly lower)
     for (const b of w.blimps) if (inView(b.x, b.y, 200)) this.drawBlimp(c, b, t, w);
     // shadows
-    const sh = shadowSprite(); const ss = 48;
-    for (const p of w.planes) if (p.alive && inView(p.x, p.y, 80)) { c.save(); c.translate(p.x + 18, p.y + 26); c.rotate(p.a); c.drawImage(sh, -ss, -ss, ss * 2, ss * 2); c.restore(); }
+    const ss = 48;
+    for (const p of w.planes) if (p.alive && inView(p.x, p.y, 80)) { const sh = shadowSprite(1, p.frame); c.save(); c.translate(p.x + 18, p.y + 26); c.rotate(p.a); c.drawImage(sh, -ss, -ss, ss * 2, ss * 2); c.restore(); }
     // contrails
     for (const p of w.planes) if (p.alive && inView(p.x, p.y, 300)) drawTrail(c, p, p.isPlayer ? p.trail : 'classic', t, p.isPlayer);
     // flares
@@ -113,7 +113,7 @@ export class Renderer {
     // planes
     for (const p of w.planes) {
       if (!p.alive || !inView(p.x, p.y, 60)) continue;
-      const spr = planeSprite(p.livery, p.color), s = 48;
+      const spr = planeSprite(p.livery, p.color, 1, p.frame), s = 48;
       if (w.teamed) { c.strokeStyle = TEAM_COLORS[p.team]; c.globalAlpha = 0.65; c.lineWidth = 3; c.beginPath(); c.arc(p.x, p.y, 25, 0, 7); c.stroke(); c.globalAlpha = 1; }
       const blink = p.invuln > 0 && (t * 10 | 0) % 2 === 0;
       c.save(); c.translate(p.x, p.y); c.rotate(p.a); c.globalAlpha = blink ? 0.4 : 1;
@@ -138,7 +138,7 @@ export class Renderer {
     }
     c.globalAlpha = 1;
     if (w.night) this.drawNight(c, w, me, inView, t, z);
-    const shown = p => !w.night || p === me || !me || Math.hypot(p.x - me.x, p.y - me.y) < NIGHT.see || w.lit(p);
+    const shown = p => !w.night || p === me || !me || Math.hypot(p.x - me.x, p.y - me.y) < w.youSee || w.lit(p);
     // names, ace star, lock reticle (on top of clouds only when visible)
     c.textAlign = 'center'; const fs = Math.round(12 / Math.min(1, z)); c.font = `700 ${fs}px "Trebuchet MS", system-ui, sans-serif`;
     for (const p of w.planes) {
@@ -147,7 +147,7 @@ export class Renderer {
       if (p === me && p.inCloud) { c.strokeStyle = INK; c.lineWidth = 2; c.setLineDash([4, 4]); c.beginPath(); c.arc(p.x, p.y, 24, 0, 7); c.stroke(); c.setLineDash([]); }
       if (p !== me) {
         c.fillStyle = w.teamed ? shade(TEAM_COLORS[p.team], -0.3) : INK; c.fillText(p.name, p.x, p.y - 34);
-        if (p.hp < P.hp) { c.fillStyle = 'rgba(43,42,51,0.25)'; c.fillRect(p.x - 16, p.y + 26, 32, 4); c.fillStyle = p.hp < 35 ? '#e4572e' : '#2a9d8f'; c.fillRect(p.x - 16, p.y + 26, 32 * p.hp / P.hp, 4); }
+        if (p.hp < p.maxHp) { c.fillStyle = 'rgba(43,42,51,0.25)'; c.fillRect(p.x - 16, p.y + 26, 32, 4); c.fillStyle = p.hp < 35 ? '#e4572e' : '#2a9d8f'; c.fillRect(p.x - 16, p.y + 26, 32 * p.hp / p.maxHp, 4); }
       }
       if (w.aceId === p.id) { star(c, p.x, p.y - (p === me ? 30 : 46), 9, INK); star(c, p.x, p.y - (p === me ? 30 : 46), 7, '#ffd166'); }
     }
@@ -198,7 +198,7 @@ export class Renderer {
   }
   // Night: a dark layer with a pool of moonlight around you; lights (tracers, flares, exhaust, nav lights, towns, pickups) shine through it.
   drawNight(c, w, me, inView, t, z) {
-    const cx = me && me.alive ? me.x : this.cam.x, cy = me && me.alive ? me.y : this.cam.y, R0 = NIGHT.see;
+    const cx = me && me.alive ? me.x : this.cam.x, cy = me && me.alive ? me.y : this.cam.y, R0 = w.youSee;
     // cached moonlight pool at exact pixel size (unscaled blits are cheap): clear-ish middle fading to night at the edge
     const D = R0 * 0.95, px = Math.max(16, Math.round(D * 2 * z * this.dpr / 8) * 8);
     this.nightMasks = this.nightMasks || new Map(); let m = this.nightMasks.get(px);
@@ -270,7 +270,7 @@ export class Renderer {
     for (const b of w.blimps) if (b.alive) { c.fillStyle = TEAM_COLORS[b.team]; c.beginPath(); c.ellipse(b.x * k, b.y * k, 7 * this.dpr, 3 * this.dpr, b.a, 0, 7); c.fill(); }
     const r = 2 * this.dpr;
     for (const p of w.planes) {
-      if (!p.alive || p === me || (p.inCloud && !w.flash) || (w.night && !(me && me.alive && Math.hypot(p.x - me.x, p.y - me.y) < NIGHT.see) && !w.lit(p))) continue;
+      if (!p.alive || p === me || (p.inCloud && !w.flash) || (w.night && !(me && me.alive && Math.hypot(p.x - me.x, p.y - me.y) < w.youSee) && !w.lit(p))) continue;
       c.fillStyle = w.teamed ? TEAM_COLORS[p.team] : w.aceId === p.id ? '#e9b949' : 'rgba(43,42,51,0.7)';
       c.fillRect(p.x * k - r, p.y * k - r, r * 2, r * 2);
       if (w.aceId === p.id) { c.strokeStyle = '#e9b949'; c.lineWidth = this.dpr; c.beginPath(); c.arc(p.x * k, p.y * k, r * 2.6, 0, 7); c.stroke(); }

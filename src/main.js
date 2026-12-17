@@ -1,4 +1,4 @@
-import { World, MODES, DIFFS, SKIES, WEATHER, P, TEAM_COLORS, TEAM_NAMES, angDiff } from './sim.js';
+import { World, MODES, DIFFS, SKIES, WEATHER, FRAMES, P, TEAM_COLORS, TEAM_NAMES, angDiff } from './sim.js';
 import { Renderer } from './render.js';
 import { Sfx } from './audio.js';
 import { load, save, BADGES, unlockedLiveries, unlockedTrails, badgeFor, todayKey, dailyFor, dailyStreak } from './meta.js';
@@ -65,10 +65,18 @@ function thumb(liv, col, trail) {
   const cv = document.createElement('canvas'); cv.width = 112; cv.height = 80; const c = cv.getContext('2d');
   c.fillStyle = '#f3e6c8'; c.fillRect(0, 0, 112, 80);
   if (trail) { const fake = { x: 80, y: 40, a: 0, trailPts: [] }; for (let i = 0; i < 18; i++) fake.trailPts.push({ x: 4 + i * 4, y: 40 + Math.sin(i * 0.5) * 6, t: i * 0.05, b: false }); drawTrail(c, fake, trail, 0.9, true); }
-  c.drawImage(planeSprite(liv, col), trail ? 40 : 6, -10, 100, 100); return cv;
+  c.drawImage(planeSprite(liv, col, 1, FRAMES[S.frame] ? S.frame : 'dart'), trail ? 40 : 6, -10, 100, 100); return cv;
 }
 function buildHangar() {
   const L = unlockedLiveries(S), T = unlockedTrails(S);
+  const fg = $('frameGrid'); fg.innerHTML = '';
+  for (const [id, f] of Object.entries(FRAMES)) {
+    const b = document.createElement('button'); b.className = S.frame === id ? 'on' : '';
+    const cv = document.createElement('canvas'); cv.width = 112; cv.height = 80; const c = cv.getContext('2d'); c.fillStyle = '#f3e6c8'; c.fillRect(0, 0, 112, 80); c.drawImage(planeSprite(S.livery, S.color, 1, id), 6, -10, 100, 100); b.appendChild(cv);
+    const lab = document.createElement('span'); lab.textContent = f.name; b.appendChild(lab);
+    const sm = document.createElement('small'); sm.textContent = f.sub; b.appendChild(sm);
+    b.onclick = () => { S.frame = id; save(S); buildHangar(); }; fg.appendChild(b);
+  }
   const cg = $('colorGrid'); cg.innerHTML = '';
   for (const col of COLORS) { const b = document.createElement('button'); b.style.background = col; b.className = S.color === col ? 'on' : ''; b.style.outline = S.color === col ? '3px solid #2b2a33' : ''; b.onclick = () => { S.color = col; save(S); buildHangar(); }; cg.appendChild(b); }
   const grid = (el, list, set, key, isTrail) => {
@@ -86,7 +94,7 @@ function buildHangar() {
   // preview
   const c = $('previewCv').getContext('2d'); c.clearRect(0, 0, 300, 140); c.fillStyle = '#f3e6c8'; c.fillRect(0, 0, 300, 140);
   const fake = { x: 200, y: 70, a: 0, trailPts: [] }; for (let i = 0; i < 26; i++) fake.trailPts.push({ x: 20 + i * 6.5, y: 70 + Math.sin(i * 0.35) * 14, t: i * 0.05, b: false }); drawTrail(c, fake, S.trail, 1.3, true);
-  c.drawImage(planeSprite(S.livery, S.color), 160, 20, 100, 100);
+  c.drawImage(planeSprite(S.livery, S.color, 1, FRAMES[S.frame] ? S.frame : 'dart'), 160, 20, 100, 100);
 }
 function buildBadges() {
   const el = $('badgeList'); el.innerHTML = '';
@@ -100,7 +108,7 @@ function toast(t, sub) { const el = $('toast'); el.innerHTML = t + (sub ? `<smal
 function start(daily) {
   sfx.init();
   const D = daily ? dailyFor(todayKey()) : null;
-  world = new World({ mode: D ? D.mode : S.mode, diff: D ? D.diff : S.diff, sky: D ? D.sky : S.sky, weather: D ? D.weather : S.weather, seed: D ? D.seed : undefined, name: S.name || 'You', livery: S.livery, trail: S.trail, color: S.color });
+  world = new World({ mode: D ? D.mode : S.mode, diff: D ? D.diff : S.diff, sky: D ? D.sky : S.sky, weather: D ? D.weather : S.weather, seed: D ? D.seed : undefined, name: S.name || 'You', livery: S.livery, trail: S.trail, color: S.color, frame: S.frame });
   me = world.player; R.setWorld(world); R.follow(me, 0, true);
   flight = { peakRank: 99, newBadges: [], start: performance.now(), killedBy: null, deadAt: 0, daily: D };
   S.stats.flights++; save(S);
@@ -288,7 +296,7 @@ function hud() {
   const row = (p, i) => `<li class="${p === me ? 'me' : ''} ${world.aceId === p.id ? 'ace' : ''}"><span class="${world.teamed ? 't' + p.team : ''}">${i + 1}. ${esc((p === me ? (S.name || 'You') : p.name).slice(0, 11))}</span><b>${p.score}</b></li>`;
   board.slice(0, rows).forEach((p, i) => html += row(p, i)); if (rank > rows) html += row(me, rank - 1);
   $('board').innerHTML = html;
-  setBar('hpBar', me.hp / P.hp); $('hpBar').classList.toggle('low', me.hp < 35);
+  setBar('hpBar', me.hp / me.maxHp); $('hpBar').classList.toggle('low', me.hp < 35);
   setBar('enBar', me.energy / 100); $('enBar').classList.toggle('draft', me.drafting);
   setBar('heatBar', 1 - me.heat); $('heatBar').classList.toggle('hot', me.overheated);
   $('heatBar').querySelector('span').textContent = me.overheated ? 'OVERHEAT' : 'GUNS';

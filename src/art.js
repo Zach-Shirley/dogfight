@@ -32,26 +32,27 @@ export { shade };
 const cache = new Map();
 const S = 2; // sprite supersample
 // plane points to +x; sprite is 80x80, center 40,40
-function planePath(c) { c.beginPath(); c.moveTo(30, 0); c.lineTo(-22, -21); c.lineTo(-13, 0); c.lineTo(-22, 21); c.closePath(); }
-export function planeSprite(livery, color, scale = 1) {
-  const key = livery + color + scale; let cv = cache.get(key); if (cv) return cv;
+const SHAPES = { dart: [30, -22, 21, -13], glider: [25, -15, 28, -10], jet: [35, -22, 15, -16] }; // nose x, wingtip x, half-span, tail notch x
+function planePath(c, f = 'dart') { const [n, wx, wy, tx] = SHAPES[f] || SHAPES.dart; c.beginPath(); c.moveTo(n, 0); c.lineTo(wx, -wy); c.lineTo(tx, 0); c.lineTo(wx, wy); c.closePath(); }
+export function planeSprite(livery, color, scale = 1, frame = 'dart') {
+  const key = livery + color + scale + frame; let cv = cache.get(key); if (cv) return cv;
   const L = LIVERIES[livery] || LIVERIES.classic, base = L.tint ? color : L.base;
   const size = Math.ceil(80 * scale * S); cv = makeCanvas(size, size); const c = cv.getContext('2d');
   c.scale(S * scale, S * scale); c.translate(40, 40); c.lineJoin = 'round';
   // top half lighter, bottom half (fold shadow) darker
-  planePath(c); c.fillStyle = base; c.fill();
-  c.save(); planePath(c); c.clip();
-  c.fillStyle = shade(base, -0.22); c.beginPath(); c.moveTo(30, 0); c.lineTo(-13, 0); c.lineTo(-22, 22); c.lineTo(30, 22); c.fill();
+  planePath(c, frame); c.fillStyle = base; c.fill();
+  c.save(); planePath(c, frame); c.clip();
+  c.fillStyle = shade(base, -0.22); c.beginPath(); c.moveTo(30, 0); c.lineTo(-13, 0); c.lineTo(-30, 30); c.lineTo(36, 30); c.fill();
   pattern(c, livery, base);
   c.restore();
-  planePath(c); c.strokeStyle = INK; c.lineWidth = 2.2; c.stroke();
-  c.beginPath(); c.moveTo(28, 0); c.lineTo(-13, 0); c.lineWidth = 1.4; c.stroke();
+  planePath(c, frame); c.strokeStyle = INK; c.lineWidth = 2.2; c.stroke();
+  { const [n, , , tx] = SHAPES[frame] || SHAPES.dart; c.beginPath(); c.moveTo(n - 2, 0); c.lineTo(tx, 0); } c.lineWidth = 1.4; c.stroke();
   cache.set(key, cv); return cv;
 }
-export function shadowSprite(scale = 1) {
-  const key = 'shadow' + scale; let cv = cache.get(key); if (cv) return cv;
+export function shadowSprite(scale = 1, frame = 'dart') {
+  const key = 'shadow' + scale + frame; let cv = cache.get(key); if (cv) return cv;
   const size = Math.ceil(80 * scale * S); cv = makeCanvas(size, size); const c = cv.getContext('2d');
-  c.scale(S * scale, S * scale); c.translate(40, 40); planePath(c); c.fillStyle = 'rgba(43,42,51,0.2)'; c.fill(); cache.set(key, cv); return cv;
+  c.scale(S * scale, S * scale); c.translate(40, 40); planePath(c, frame); c.fillStyle = 'rgba(43,42,51,0.2)'; c.fill(); cache.set(key, cv); return cv;
 }
 function pattern(c, l, base) {
   const dark = shade(base, -0.45), light = shade(base, 0.55);

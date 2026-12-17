@@ -11,11 +11,12 @@ A top-down paper-plane dogfight arena for the browser. You against 20–40 bot p
 - Streaks multiply score; the leader is the ace ★ and becomes everyone's target.
 - Modes: Free-for-all, Teams, Protect the Blimp. Easy / Normal / Hard bot mixes, Light / Busy / Swarm skies.
 - Weather: Clear; Storm (announced wind gusts, lightning flashes reveal cloud hiders); Night (enemies run dark: past a short range you, and the bots, only see planes whose guns or boost are lit).
+- Three airframes, all free: Dart (all-rounder), Glider (tighter turns, slower, tougher), Jet (faster, wider turns, harder-hitting guns). Bots fly all three.
 - A daily challenge (same settings, layout and goal for everyone on a date) with a day streak.
 - 25 badges unlock liveries and contrails.
 
 Plain HTML, CSS and ES modules, no build step. Runs from any sub-path (`/play/dogfight/`): relative URLs, storage keys prefixed `dogfight.`, no service worker.
 
-`node tools/sim.mjs [mode] [diff] [sky] [seconds] [seeds]` runs headless all-bot rounds and prints balance numbers.
+`node tools/sim.mjs [mode] [diff] [sky] [seconds] [seeds]` runs headless all-bot rounds and prints balance numbers. `tools/probe.mjs` checks the difficulty ladder, `tools/frames.mjs` the airframe balance, `tools/badges.mjs <url>` stages every badge.
 
 All rights reserved; source is public to read.
