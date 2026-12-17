@@ -34,6 +34,8 @@ export const BADGES = [
   { id: 'storm', name: 'Storm Chaser', how: '3 kills in one Storm flight', livery: 'thunder' },
   { id: 'boltkill', name: 'Bolt From the Blue', how: 'Shoot someone down within 3 s of lightning', trail: 'rain' },
   { id: 'daily', name: 'Daily Pilot', how: 'Complete a daily challenge', livery: 'medal' },
+  { id: 'owl', name: 'Night Owl', how: '3 kills in one Night flight', livery: 'owl' },
+  { id: 'streak3', name: 'Regular', how: 'Complete dailies 3 days in a row', trail: 'lantern' },
 ];
 export function unlockedLiveries(s) { const u = new Set(['classic']); for (const b of BADGES) if (s.badges[b.id] && b.livery) u.add(b.livery); return u; }
 export function unlockedTrails(s) { const u = new Set(['classic']); for (const b of BADGES) if (s.badges[b.id] && b.trail) u.add(b.trail); return u; }
@@ -43,11 +45,17 @@ export function dailyFor(key) {
   let h = 2166136261; for (const ch of key) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
   let a = h; const R = () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   const pick = arr => arr[(R() * arr.length) | 0];
-  const mode = pick(['ffa', 'ffa', 'ffa', 'teams', 'blimp']), diff = pick(['normal', 'normal', 'hard']), sky = pick(['light', 'busy', 'busy', 'swarm']), weather = R() < 0.4 ? 'storm' : 'clear';
+  const mode = pick(['ffa', 'ffa', 'ffa', 'teams', 'blimp']), diff = pick(['normal', 'normal', 'hard']), sky = pick(['light', 'busy', 'busy', 'swarm']), wr = R(), weather = wr < 0.4 ? 'storm' : wr >= 0.8 ? 'night' : 'clear';
   let goal;
   if (mode !== 'ffa') goal = { kind: 'win', n: 1, text: mode === 'blimp' ? 'Win the blimp battle' : 'Win the round' };
   else { const g = pick(['score', 'kills', 'streak']); goal = g === 'score' ? { kind: 'score', n: 800 + ((R() * 5) | 0) * 200 } : g === 'kills' ? { kind: 'kills', n: 4 + ((R() * 4) | 0) } : { kind: 'streak', n: 3 + ((R() * 2) | 0) };
     goal.text = { score: `Score ${goal.n.toLocaleString()} in one flight`, kills: `${goal.n} kills in one flight`, streak: `Get a ${goal.n}-kill streak` }[goal.kind]; }
   return { key, mode, diff, sky, weather, goal, seed: h };
+}
+// Daily streak: consecutive completed days ending today (or yesterday, so an unplayed today doesn't break it yet).
+export function dailyStreak(daily, now = new Date()) {
+  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate()); if (!(daily[todayKey(d)] && daily[todayKey(d)].done)) d.setDate(d.getDate() - 1);
+  let n = 0; while (daily[todayKey(d)] && daily[todayKey(d)].done && n < 3660) { n++; d.setDate(d.getDate() - 1); }
+  return n;
 }
 export function badgeFor(kind, id) { return BADGES.find(b => b[kind] === id); }

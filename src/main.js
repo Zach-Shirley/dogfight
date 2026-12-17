@@ -1,7 +1,7 @@
 import { World, MODES, DIFFS, SKIES, WEATHER, P, TEAM_COLORS, TEAM_NAMES, angDiff } from './sim.js';
 import { Renderer } from './render.js';
 import { Sfx } from './audio.js';
-import { load, save, BADGES, unlockedLiveries, unlockedTrails, badgeFor, todayKey, dailyFor } from './meta.js';
+import { load, save, BADGES, unlockedLiveries, unlockedTrails, badgeFor, todayKey, dailyFor, dailyStreak } from './meta.js';
 import { LIVERIES, TRAILS, COLORS, planeSprite, drawTrail } from './art.js';
 
 const $ = id => document.getElementById(id);
@@ -25,7 +25,7 @@ function chips(el, obj, key, sub) {
     el.appendChild(b);
   }
 }
-const bestKey = () => `${S.mode}:${S.diff}:${S.sky}` + (S.weather === 'storm' ? ':storm' : '');
+const bestKey = () => `${S.mode}:${S.diff}:${S.sky}` + (S.weather !== 'clear' && WEATHER[S.weather] ? ':' + S.weather : '');
 function bestLine() {
   const b = S.best[bestKey()]; const n = Object.keys(S.badges).length;
   $('bestLine').textContent = b ? `Best here: ${b.toLocaleString()}` : `${S.stats.kills} kills over ${S.stats.flights} flights`;
@@ -39,7 +39,7 @@ function showMenu() {
   chips($('skies'), SKIES, 'sky', v => `${v.bots} pilots`);
   chips($('weathers'), WEATHER, 'weather', v => v.sub);
   bestLine();
-  { const D = dailyFor(todayKey()), done = S.daily[D.key] && S.daily[D.key].done; $('dailyBtn').innerHTML = `★ Daily${done ? ' ✓' : ''}<small>${D.goal.text} · ${MODES[D.mode].short} · ${DIFFS[D.diff].name}${D.weather === 'storm' ? ' · Storm' : ''}</small>`; }
+  { const D = dailyFor(todayKey()), done = S.daily[D.key] && S.daily[D.key].done; const st = dailyStreak(S.daily); $('dailyBtn').innerHTML = `★ Daily${done ? ' ✓' : ''}${st ? ` <span class="streak">🔥 ${st}-day streak</span>` : ''}<small>${D.goal.text} · ${MODES[D.mode].short} · ${DIFFS[D.diff].name}${D.weather !== 'clear' ? ' · ' + WEATHER[D.weather].name : ''}</small>`; }
   if (!world) { world = new World({ mode: 'ffa', diff: 'normal', sky: 'light', noPlayer: true }); R.setWorld(world); me = null; R.follow(world.planes[0], 0, true); }
 }
 $('name').addEventListener('input', () => { S.name = $('name').value.trim().slice(0, 14); save(S); });
@@ -110,6 +110,7 @@ function start(daily) {
   state = 'play'; acc = 0; last = performance.now();
   if (D) showTip(`★ Daily challenge: <b>${D.goal.text}</b>`, 5000);
   else if (!S.seenHelp) { showTip(isTouch ? 'Drag anywhere to steer. Guns fire on their own.<br>Fly in a contrail to refill BOOST.' : 'Point the mouse to steer, click to shoot.<br>Fly in a contrail to refill boost.', 7000); S.seenHelp = true; save(S); }
+  else if (world.night) showTip('Night! Enemies run dark. Firing or boosting lights you up<br>for everyone, so pick your moment.', 4500);
   else if (world.storm) showTip('Storm! Gusts shove every plane, so lean into the arrow.<br>Lightning shows who is hiding in clouds.', 4500);
   else if (world.mode === 'blimp') showTip('Shoot the enemy blimp. Guard yours!', 3500);
   else if (world.mode === 'teams') showTip(`You fly for ${TEAM_NAMES[0]}. Most kills in ${MODES.teams.time / 60} minutes wins.`, 3500);
@@ -138,7 +139,7 @@ function gameOver(kind) {
   const stat = (l, v) => `<div><b>${v}</b>${l}</div>`;
   $('overStats').innerHTML = stat('Score', me.score.toLocaleString()) + stat('Kills', world.teamed ? me.kills : life.kills) + stat('Best streak', world.teamed ? me.bestStreak : life.bestStreak) + stat(kind === 'round' ? 'Peak rank' : 'Time aloft', kind === 'round' ? '#' + flight.peakRank : fmtT(alive)) + (kind !== 'round' ? stat('Peak rank', '#' + flight.peakRank) + stat(sc > prev ? 'New best!' : 'Best here', (Math.max(sc, prev)).toLocaleString()) : stat('Best here', Math.max(sc, prev).toLocaleString()));
   const dd = D && S.daily[D.key];
-  $('overBadges').innerHTML = (D ? `<div>★ Daily: ${D.goal.text} — ${dd && dd.done ? 'done!' : 'not yet'}</div>` : '') + ( flight.newBadges.length ? 'New: ' + flight.newBadges.map(b => '★ ' + b.name).join(' · ') + '<br><small>Equip unlocks in the Hangar</small>' : '');
+  $('overBadges').innerHTML = (D ? `<div>★ Daily: ${D.goal.text} — ${dd && dd.done ? 'done!' : 'not yet'}${dailyStreak(S.daily) ? ` · 🔥 ${dailyStreak(S.daily)}-day streak` : ''}</div>` : '') + ( flight.newBadges.length ? 'New: ' + flight.newBadges.map(b => '★ ' + b.name).join(' · ') + '<br><small>Equip unlocks in the Hangar</small>' : '');
   $('over').classList.remove('hidden');
 }
 const pct = b => Math.round(b.hp / b.maxHp * 100);
@@ -149,14 +150,14 @@ function grant(id) {
   const b = BADGES.find(x => x.id === id); if (flight) flight.newBadges.push(b);
   toast('★ ' + b.name, 'Unlocked ' + (b.livery ? 'livery: ' + LIVERIES[b.livery].name : 'contrail: ' + TRAILS[b.trail].name)); sfx.badge();
 }
-function dailyDone() { const D = flight.daily; if (!D) return; const d = S.daily[D.key] || (S.daily[D.key] = {}); if (d.done) return; d.done = true; save(S); banner('DAILY COMPLETE ★', D.goal.text); grant('daily'); }
+function dailyDone() { const D = flight.daily; if (!D) return; const d = S.daily[D.key] || (S.daily[D.key] = {}); if (d.done) return; d.done = true; S.dailyBest = Math.max(S.dailyBest || 0, dailyStreak(S.daily)); save(S); const st = dailyStreak(S.daily); banner('DAILY COMPLETE ★', st > 1 ? `🔥 ${st}-day streak` : D.goal.text); grant('daily'); if (st >= 3) grant('streak3'); }
 function checkBadges() {
   if (!me || !me.life) return; const l = me.life;
   if (l.kills >= 1) grant('first'); if (me.streak >= 2) grant('double'); if (me.streak >= 3) grant('hat'); if (me.streak >= 5) grant('five'); if (me.streak >= 10) grant('ten');
   if (world.aceId === me.id && me.score > 0) { grant('ace'); if (world.diff === 'hard') grant('hardace'); }
   if (l.aceKill) grant('acedown'); if (l.missileKills) grant('fox'); if (l.flareSaves) grant('flare');
   if (l.draftT >= 10) grant('draft'); if (l.cloudT >= 30) grant('cloud'); if (me.score >= 2000) grant('score2k');
-  if (world.storm && l.kills >= 3) grant('storm'); if (l.boltKill) grant('boltkill');
+  if (world.storm && l.kills >= 3) grant('storm'); if (l.boltKill) grant('boltkill'); if (world.night && l.kills >= 3) grant('owl');
   const D = flight && flight.daily; if (D && !(S.daily[D.key] && S.daily[D.key].done)) { const g = D.goal; if ((g.kind === 'score' && me.score >= g.n) || (g.kind === 'kills' && l.kills >= g.n) || (g.kind === 'streak' && me.streak >= g.n)) dailyDone(); }
   if (l.coolKills >= 5) grant('cool'); if (S.stats.kills >= 50) grant('vet'); if (l.pickups >= 15) grant('collect'); if (l.lowHpKill) grant('clutch');
 }

@@ -10,7 +10,9 @@ A top-down paper-plane dogfight arena for the browser. You against 20–40 bot p
 - Guns overheat. Homing missiles come from pickups and need a lock; flares pull them away. Clouds hide you from the minimap and break locks.
 - Streaks multiply score; the leader is the ace ★ and becomes everyone's target.
 - Modes: Free-for-all, Teams, Protect the Blimp. Easy / Normal / Hard bot mixes, Light / Busy / Swarm skies.
-- 20 badges unlock liveries and contrails.
+- Weather: Clear; Storm (announced wind gusts, lightning flashes reveal cloud hiders); Night (enemies run dark: past a short range you, and the bots, only see planes whose guns or boost are lit).
+- A daily challenge (same settings, layout and goal for everyone on a date) with a day streak.
+- 25 badges unlock liveries and contrails.
 
 Plain HTML, CSS and ES modules, no build step. Runs from any sub-path (`/play/dogfight/`): relative URLs, storage keys prefixed `dogfight.`, no service worker.
 

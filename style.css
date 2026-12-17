@@ -136,3 +136,4 @@ body.lefty #feed { left: auto; right: 10px; align-items: flex-end; }
   #topC { top: calc(max(10px, env(safe-area-inset-top)) + 2px); }
 }
 @media (max-height: 500px) { #feed { bottom: 120px; } #tip { bottom: 120px; } }
+.daily .streak { font-size: 12px; background: var(--ink); color: #fff6c9; border-radius: 8px; padding: 1px 6px; margin-left: 4px; }

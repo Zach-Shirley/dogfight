@@ -1,5 +1,5 @@
 import { planeSprite, shadowSprite, drawTrail, makeCanvas, INK, star, shade } from './art.js';
-import { TEAM_COLORS, P } from './sim.js';
+import { TEAM_COLORS, P, NIGHT } from './sim.js';
 
 const GS = 0.3; // ground canvas scale
 const FIELDS = ['#dfe5c2', '#efdca6', '#f3cfa8', '#cbe2d6', '#e5dbee', '#d6e3bd', '#f2e2bd'];
@@ -37,6 +37,9 @@ export class Renderer {
     c.strokeStyle = '#9cc9d9'; c.lineWidth = 22 * GS * 2; c.lineCap = 'round'; c.beginPath(); let rx = 0, ry = R() * gs; c.moveTo(rx, ry);
     while (rx < gs) { rx += 60 + R() * 80; ry += (R() - 0.5) * 140; c.lineTo(rx, ry); } c.stroke();
     // halftone dots for a printed look
+    // night: farmhouse and village lights (drawn above the dark)
+    this.lights = [];
+    if (w.night) for (let i = 0; i < w.size * w.size / 90000; i++) { const x = R() * w.size, y = R() * w.size, n = R() < 0.25 ? 3 + (R() * 6 | 0) : 1; for (let j = 0; j < n; j++) this.lights.push({ x: x + (R() - 0.5) * 90, y: y + (R() - 0.5) * 90, r: 2 + R() * 2.5, ph: R() * 7 }); }
     c.fillStyle = 'rgba(43,42,51,0.05)'; for (let x = 0; x < gs; x += 9) for (let y = (x / 9 & 1) * 4.5; y < gs; y += 9) { c.beginPath(); c.arc(x, y, 1.3, 0, 7); c.fill(); }
   }
   cloudImg(cl) {
@@ -134,11 +137,13 @@ export class Renderer {
       c.globalAlpha = near ? 0.4 : w.flash ? 0.55 : 0.86; c.drawImage(im, cl.x - im.size / 2, cl.y - im.size / 2, im.size, im.size);
     }
     c.globalAlpha = 1;
+    if (w.night) this.drawNight(c, w, me, inView, t, z);
+    const shown = p => !w.night || p === me || !me || Math.hypot(p.x - me.x, p.y - me.y) < NIGHT.see || w.lit(p);
     // names, ace star, lock reticle (on top of clouds only when visible)
     c.textAlign = 'center'; const fs = Math.round(12 / Math.min(1, z)); c.font = `700 ${fs}px "Trebuchet MS", system-ui, sans-serif`;
     for (const p of w.planes) {
       if (!p.alive || !inView(p.x, p.y, 60)) continue;
-      if (p.inCloud && p !== me && !w.flash) continue;
+      if ((p.inCloud && p !== me && !w.flash) || !shown(p)) continue;
       if (p === me && p.inCloud) { c.strokeStyle = INK; c.lineWidth = 2; c.setLineDash([4, 4]); c.beginPath(); c.arc(p.x, p.y, 24, 0, 7); c.stroke(); c.setLineDash([]); }
       if (p !== me) {
         c.fillStyle = w.teamed ? shade(TEAM_COLORS[p.team], -0.3) : INK; c.fillText(p.name, p.x, p.y - 34);
@@ -191,6 +196,45 @@ export class Renderer {
     c.globalAlpha = 1;
     if (opt && opt.edge) { c.fillStyle = 'rgba(228,87,46,0.12)'; c.fillRect(0, 0, W, H); }
   }
+  // Night: a dark layer with a pool of moonlight around you; lights (tracers, flares, exhaust, nav lights, towns, pickups) shine through it.
+  drawNight(c, w, me, inView, t, z) {
+    const cx = me && me.alive ? me.x : this.cam.x, cy = me && me.alive ? me.y : this.cam.y, R0 = NIGHT.see;
+    // cached moonlight pool at exact pixel size (unscaled blits are cheap): clear-ish middle fading to night at the edge
+    const D = R0 * 0.95, px = Math.max(16, Math.round(D * 2 * z * this.dpr / 8) * 8);
+    this.nightMasks = this.nightMasks || new Map(); let m = this.nightMasks.get(px);
+    if (!m) { if (this.nightMasks.size > 4) this.nightMasks.clear(); m = makeCanvas(px, px); const g2 = m.getContext('2d'), g = g2.createRadialGradient(px / 2, px / 2, px / 2 * 0.3, px / 2, px / 2, px / 2);
+      g.addColorStop(0, 'rgba(16,20,50,0.32)'); g.addColorStop(0.55, 'rgba(14,17,44,0.55)'); g.addColorStop(0.85, 'rgba(11,13,36,0.8)'); g.addColorStop(1, 'rgba(10,12,34,0.88)'); g2.fillStyle = g; g2.fillRect(0, 0, px, px); this.nightMasks.set(px, m); }
+    const x0 = this.cam.x - this.w / 2 / z - 20, y0 = this.cam.y - this.h / 2 / z - 20, x1 = this.cam.x + this.w / 2 / z + 20, y1 = this.cam.y + this.h / 2 / z + 20;
+    { const tr = c.getTransform(); const sx = Math.round(tr.a * cx + tr.e - px / 2), sy = Math.round(tr.d * cy + tr.f - px / 2); c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(m, sx, sy); c.restore(); }
+    const E = px / (2 * z * this.dpr) - 0.5 / z;
+    c.fillStyle = 'rgba(10,12,34,0.88)';
+    if (cy - E > y0) c.fillRect(x0, y0, x1 - x0, cy - E - y0);
+    if (cy + E < y1) c.fillRect(x0, cy + E, x1 - x0, y1 - cy - E);
+    const ya = Math.max(y0, cy - E), yb = Math.min(y1, cy + E);
+    if (cx - E > x0) c.fillRect(x0, ya, cx - E - x0, yb - ya);
+    if (cx + E < x1) c.fillRect(cx + E, ya, x1 - cx - E, yb - ya);
+    for (const L of this.lights) if (inView(L.x, L.y, 10)) { c.fillStyle = (L.ph * 10 | 0) % 3 ? '#ffd88a' : '#fff1c4'; c.globalAlpha = 0.55 + 0.25 * Math.sin(t * 1.3 + L.ph); c.beginPath(); c.arc(L.x, L.y, L.r, 0, 7); c.fill(); }
+    c.globalAlpha = 1;
+    for (const k of w.pickups) if (k.live && inView(k.x, k.y, 40)) { const col = { missile: '#ff8a6b', flare: '#ffe08a', repair: '#6fe0cf', star: '#b7a8ff' }[k.kind]; c.globalAlpha = 0.5 + 0.3 * Math.sin(t * 4 + k.id); c.strokeStyle = col; c.lineWidth = 3; c.beginPath(); c.arc(k.x, k.y, 18, 0, 7); c.stroke(); }
+    c.globalAlpha = 1; c.lineCap = 'round';
+    for (const b of w.bullets) { if (!inView(b.x, b.y, 20)) continue; c.strokeStyle = b.owner === me ? '#ff9a6b' : '#ffe6a0'; c.lineWidth = 3; c.beginPath(); c.moveTo(b.x, b.y); c.lineTo(b.x - b.vx * 0.02, b.y - b.vy * 0.02); c.stroke(); }
+    for (const f of w.flares) if (inView(f.x, f.y, 60)) { c.globalAlpha = 0.35 * f.life / P.flareLife; c.fillStyle = '#ffd166'; c.beginPath(); c.arc(f.x, f.y, 46, 0, 7); c.fill(); c.globalAlpha = 1; c.fillStyle = '#fff'; c.beginPath(); c.arc(f.x, f.y, 5, 0, 7); c.fill(); }
+    for (const m of w.missiles) if (inView(m.x, m.y, 30)) { c.fillStyle = '#ffd166'; c.beginPath(); c.arc(m.x - Math.cos(m.a) * 12, m.y - Math.sin(m.a) * 12, 4 + Math.random() * 2, 0, 7); c.fill(); }
+    for (const q of this.parts) if (q.kind === 'fire') { c.globalAlpha = Math.min(1, q.life / q.max * 1.4); c.fillStyle = q.col; c.beginPath(); c.arc(q.x, q.y, q.r * (0.5 + q.life / q.max), 0, 7); c.fill(); }
+    c.globalAlpha = 1;
+    for (const p of w.planes) {
+      if (!p.alive || !inView(p.x, p.y, 60) || (p.inCloud && p !== me)) continue;
+      const ca = Math.cos(p.a), sa = Math.sin(p.a), lit = w.lit(p);
+      if (lit && t - (p.shotT ?? -99) < 0.08) { c.fillStyle = '#fff3b0'; c.beginPath(); c.arc(p.x + ca * 24, p.y + sa * 24, 7, 0, 7); c.fill(); }
+      if (p.boosting) { c.fillStyle = '#ffd166'; c.beginPath(); c.arc(p.x - ca * 20, p.y - sa * 20, 5 + Math.random() * 3, 0, 7); c.fill(); }
+      if (p !== me && !(w.teamed && me && p.team === me.team)) continue; // enemies run dark; you and your wingmen show nav lights
+      // nav lights: red port, green starboard, white tail blink
+      const wx = -sa * 17, wy = ca * 17;
+      c.fillStyle = '#ff5a4e'; c.beginPath(); c.arc(p.x - wx - ca * 4, p.y - wy - sa * 4, 2.6, 0, 7); c.fill();
+      c.fillStyle = '#5dff9a'; c.beginPath(); c.arc(p.x + wx - ca * 4, p.y + wy - sa * 4, 2.6, 0, 7); c.fill();
+      if ((t * 1.5 + p.id * 0.37) % 1 < 0.15) { c.fillStyle = '#fff'; c.beginPath(); c.arc(p.x - ca * 18, p.y - sa * 18, 2.6, 0, 7); c.fill(); }
+    }
+  }
   drawPickup(c, k, t) {
     const bob = Math.sin(t * 3 + k.id) * 3; c.save(); c.translate(k.x, k.y + bob);
     c.fillStyle = 'rgba(43,42,51,0.18)'; c.beginPath(); c.ellipse(6, 14 - bob, 14, 6, 0, 0, 7); c.fill();
@@ -220,12 +264,12 @@ export class Renderer {
   }
   drawMini(w, me) {
     const c = this.mc, s = this.mini.width, k = s / w.size; c.setTransform(1, 0, 0, 1, 0, 0);
-    c.fillStyle = 'rgba(243,230,200,0.92)'; c.fillRect(0, 0, s, s);
-    c.fillStyle = 'rgba(255,255,255,0.9)'; for (const cl of w.clouds) { c.beginPath(); c.arc(cl.x * k, cl.y * k, cl.r * k * 0.8, 0, 7); c.fill(); }
+    c.fillStyle = w.night ? 'rgba(38,44,74,0.94)' : 'rgba(243,230,200,0.92)'; c.fillRect(0, 0, s, s);
+    c.fillStyle = w.night ? 'rgba(150,160,200,0.5)' : 'rgba(255,255,255,0.9)'; for (const cl of w.clouds) { c.beginPath(); c.arc(cl.x * k, cl.y * k, cl.r * k * 0.8, 0, 7); c.fill(); }
     for (const b of w.blimps) if (b.alive) { c.fillStyle = TEAM_COLORS[b.team]; c.beginPath(); c.ellipse(b.x * k, b.y * k, 7 * this.dpr, 3 * this.dpr, b.a, 0, 7); c.fill(); }
     const r = 2 * this.dpr;
     for (const p of w.planes) {
-      if (!p.alive || p === me || (p.inCloud && !w.flash)) continue;
+      if (!p.alive || p === me || (p.inCloud && !w.flash) || (w.night && !(me && me.alive && Math.hypot(p.x - me.x, p.y - me.y) < NIGHT.see) && !w.lit(p))) continue;
       c.fillStyle = w.teamed ? TEAM_COLORS[p.team] : w.aceId === p.id ? '#e9b949' : 'rgba(43,42,51,0.7)';
       c.fillRect(p.x * k - r, p.y * k - r, r * 2, r * 2);
       if (w.aceId === p.id) { c.strokeStyle = '#e9b949'; c.lineWidth = this.dpr; c.beginPath(); c.arc(p.x * k, p.y * k, r * 2.6, 0, 7); c.stroke(); }

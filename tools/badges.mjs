@@ -6,11 +6,11 @@ const cases = {
   first: ['ffa', 'normal', `K(1)`], double: ['ffa', 'normal', `K(2)`], hat: ['ffa', 'normal', `K(3)`], five: ['ffa', 'normal', `K(5)`], ten: ['ffa', 'normal', `K(10)`],
   cool: ['ffa', 'normal', `K(5)`], score2k: ['ffa', 'normal', `K(10)`],
   fox: ['ffa', 'normal', `K(1,'missile')`], clutch: ['ffa', 'normal', `me.hp=10; me.lastDmgT=w.t; K(1)`],
-  acedown: ['ffa', 'normal', `const v=E()[0]; v.score=5000; await T(300); w.kill(v, me, 'gun')`],
+  acedown: ['ffa', 'normal', `me.invuln=99; const v=E()[0]; v.score=5000; v.invuln=99; for(let i=0;i<30&&w.aceId!==v.id;i++) await T(50); v.invuln=0; w.kill(v, me, 'gun')`],
   ace: ['ffa', 'normal', `me.score=9000; await T(400)`], hardace: ['ffa', 'hard', `me.score=9000; await T(400)`],
   vet: ['ffa', 'normal', `__dog.S.stats.kills=49; K(1)`],
   flare: ['ffa', 'normal', `const e=E()[0]; for(let i=0;i<10&&!me.life.flareSaves;i++){ w.missiles.push({x:me.x+300,y:me.y,a:3.14,spd:400,life:4,owner:e,team:-1,target:me}); me.flareCd=0; me.flares=3; w.dropFlare(me);} await T(100)`],
-  collect: ['ffa', 'normal', `for(let i=0;i<16;i++){ const k=w.pickups.find(k=>k.live); me.hp=50; me.missiles=0; me.flares=0; me.x=k.x; me.y=k.y; await T(60);} `],
+  collect: ['ffa', 'normal', `for(let i=0;i<40&&(me.life.pickups||0)<15;i++){ const k=w.pickups.find(k=>k.live); me.invuln=99; me.hp=50; me.missiles=0; me.flares=0; me.x=k.x; me.y=k.y; await T(80);} `],
   draft: ['ffa', 'normal', `const e=E()[0]; e.invuln=99; me.invuln=99; for(let i=0;i<70;i++){ e.ctl.heading=0; e.ai.next=1e9; e.ai.mode='roam'; e.a=0; e.y=me.y; e.x=me.x+70; me.a=0; me.ctl.heading=0; await T(200); if(me.life.draftT>=10) break; }`],
   cloud: ['ffa', 'normal', `const c=w.clouds[0]; for(let i=0;i<400;i++){ const q=c.puffs[0]; me.x=c.x+q.dx; me.y=c.y+q.dy; me.invuln=99; await T(90); if(me.life.cloudT>=30) break; }`],
   team: ['teams', 'normal', `w.teamScore=[10,2]; w.endRound(); await T(2200)`],
@@ -19,6 +19,8 @@ const cases = {
   storm: ['ffa', 'normal', `__dog.start(); const w2 = __dog.world; if (!w2.storm) { __dog.S.weather = 'storm'; __dog.start(); } const W = __dog.world, M = __dog.me; for (let i = 0; i < 3; i++) W.kill(W.planes.find(q => q.alive && q !== M), M, 'gun')`],
   boltkill: ['ffa', 'normal', `__dog.S.weather = 'storm'; __dog.start(); const W = __dog.world, M = __dog.me; await T(150); W.nextBolt = W.t + 0.05; await T(250); W.kill(W.planes.find(q => q.alive && q !== M), M, 'gun')`],
   daily: ['ffa', 'normal', `__dog.start(true); const W = __dog.world, M = __dog.me; M.invuln = 99; if (W.mode === 'ffa') { for (let i = 0; i < 10; i++) W.kill(W.planes.find(q => q.alive && q !== M && W.enemies(M, q)), M, 'gun'); } else { if (W.mode === 'blimp') W.hitBlimp(W.blimps[1], 99999, M); else { W.teamScore = [9, 1]; W.endRound(); } await T(2200); }`],
+  streak3: ['ffa', 'normal', `for (const k of [1, 2]) { const t = new Date(); t.setDate(t.getDate() - k); __dog.S.daily[t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0')] = { done: true }; } __dog.start(true); const W = __dog.world, M = __dog.me; M.invuln = 99; if (W.mode === 'ffa') { for (let i = 0; i < 10; i++) W.kill(W.planes.find(q => q.alive && q !== M && W.enemies(M, q)), M, 'gun'); } else { if (W.mode === 'blimp') W.hitBlimp(W.blimps[1], 99999, M); else { W.teamScore = [9, 1]; W.endRound(); } await T(2200); }`],
+  owl: ['ffa', 'normal', `__dog.S.weather = 'night'; __dog.start(); const W = __dog.world, M = __dog.me; for (let i = 0; i < 3; i++) W.kill(W.planes.find(q => q.alive && q !== M), M, 'gun')`],
 };
 let pass = 0;
 for (const [id, [mode, diff, code]] of Object.entries(cases)) {

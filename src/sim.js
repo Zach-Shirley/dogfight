@@ -21,7 +21,8 @@ export const SKILL = [
   // 3: fixed yardstick pilot for tools/probe.mjs only (never spawned in games)
   { name: 'Probe', spread: 0.08, react: 0.26, aimErr: 0.1, lead: 0.8, cone: 0.13, fireRange: 690, flare: 0.6, sight: 1050, breakHp: 0.28, boostChase: 0.6, missileRate: 0.7, heatCap: 0.86, jink: 0.6, evade: 0.7 },
 ];
-export const WEATHER = { clear: { name: 'Clear', sub: 'calm skies' }, storm: { name: 'Storm', sub: 'gusts + lightning' } };
+export const WEATHER = { clear: { name: 'Clear', sub: 'calm skies' }, storm: { name: 'Storm', sub: 'gusts + lightning' }, night: { name: 'Night', sub: 'run dark, guns give you away' } };
+export const NIGHT = { see: 520, litFor: 1.4 }; // at night a plane is seen past `see` px only while its guns or boost are lit
 export const P = {
   cruise: 300, boost: 430, slow: 205, accel: 230, turn: 2.7, hp: 100,
   energyDrain: 30, energyRegen: 11, draftRegen: 36, draftSpeed: 70,
@@ -42,7 +43,7 @@ export const turnRate = spd => P.turn * Math.pow(P.cruise / spd, 0.85);
 
 export class World {
   constructor(opts = {}) {
-    this.weather = opts.weather === 'storm' ? 'storm' : 'clear'; this.storm = this.weather === 'storm';
+    this.weather = WEATHER[opts.weather] ? opts.weather : 'clear'; this.storm = this.weather === 'storm'; this.night = this.weather === 'night';
     this.gust = { a: 0, s: 0, phase: 'calm', t: 0, warn: 0 }; this.flash = 0; this.nextBolt = 0;
     this.mode = opts.mode || 'ffa'; this.diff = opts.diff || 'normal'; this.sky = opts.sky || 'busy';
     this.R = rng(opts.seed ?? (Math.random() * 1e9) | 0);
@@ -118,6 +119,8 @@ export class World {
     p.life = { t0: this.t, kills: 0, bestStreak: 0, draftT: 0, cloudT: 0, pickups: 0, missileKills: 0, overheated: false, aceT: 0, flareSaves: 0, blimpDmg: 0, lowHpKill: false, coolKills: 0, aceKill: false };
   }
   enemies(a, b) { return a !== b && (!this.teamed || a.team !== b.team); }
+  lit(q) { return q.boosting || this.t - (q.shotT ?? -99) < NIGHT.litFor; }
+  seen(q, d) { return !this.night || d < NIGHT.see || this.lit(q); }
   inCloud(x, y) {
     for (const c of this.clouds) {
       const dx = x - c.x, dy = y - c.y; if (dx * dx + dy * dy > c.r * c.r) continue;
@@ -183,7 +186,7 @@ export class World {
   }
   shoot(p) {
     if (p.invuln > 0) p.invuln = 0;
-    p.fireCd = P.fireInt; p.heat += P.heatShot; p.shots = (p.shots || 0) + 1;
+    p.fireCd = P.fireInt; p.shotT = this.t; p.heat += P.heatShot; p.shots = (p.shots || 0) + 1;
     if (p.heat >= 1) { p.heat = 1; p.overheated = true; if (p.life) p.life.overheated = true; this.emit({ type: 'overheat', p }); }
     const spread = (this.R() - 0.5) * (p.isPlayer ? 0.04 : SKILL[p.skill].spread), a = p.a + spread, sp = P.bulletSpd + p.spd * 0.6;
     const side = (this.stepN & 1) ? 6 : -6, nx = p.x + Math.cos(p.a) * 18 - Math.sin(p.a) * side, ny = p.y + Math.sin(p.a) * 18 + Math.cos(p.a) * side;
@@ -194,7 +197,7 @@ export class World {
     let best = null, bd = 1e9;
     for (const q of this.planes) {
       if (!q.alive || !this.enemies(p, q) || q.inCloud || q.invuln > 0) continue;
-      const dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy); if (d > P.lockRange) continue;
+      const dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy); if (d > P.lockRange || !this.seen(q, d)) continue;
       const off = Math.abs(angDiff(Math.atan2(dy, dx), p.a)); if (off > P.lockCone) continue;
       const sc = d + off * 600; if (sc < bd) { bd = sc; best = q; }
     }
@@ -448,7 +451,7 @@ export class World {
     for (const q of this.planes) {
       if (!q.alive || !this.enemies(p, q)) continue;
       const dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy);
-      if (d > sk.sight || (q.inCloud && d > 200 && !this.flash)) continue;
+      if (d > sk.sight || (q.inCloud && d > 200 && !this.flash) || !this.seen(q, d)) continue;
       const off = Math.abs(angDiff(Math.atan2(dy, dx), p.a)), facing = Math.abs(angDiff(Math.atan2(-dy, -dx), q.a)) < 0.5;
       let sc = d + off * 260 + (facing ? [0, 150, 150, 150][p.skill] : 0) - (this.aceId === q.id ? 220 : 0) - (q.hp < 40 ? 160 : 0) + (q.invuln > 0 ? 600 : 0) - (q === ai.target ? 180 : 0) - (q.isPlayer ? [0, 20, 50, 20][p.skill] : 0);
       if (p.skill === 2) { // aces third-party: prefer pilots busy with someone else, avoid crowds
