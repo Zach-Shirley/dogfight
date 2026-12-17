@@ -18,6 +18,6 @@ A top-down paper-plane dogfight arena for the browser. You against 20–40 bot p
 
 Plain HTML, CSS and ES modules, no build step. Runs from any sub-path (`/play/dogfight/`): relative URLs, storage keys prefixed `dogfight.`, no service worker.
 
-`node tools/sim.mjs [mode] [diff] [sky] [seconds] [seeds]` runs headless all-bot rounds and prints balance numbers. `tools/probe.mjs` checks the difficulty ladder, `tools/frames.mjs` the airframe balance, `tools/campaign.mjs` how often a stand-in pilot meets each mission goal, `tools/badges.mjs <url>` stages every badge.
+`node tools/sim.mjs [mode] [diff] [sky] [seconds] [seeds]` runs headless all-bot rounds and prints balance numbers. `tools/probe.mjs` checks the difficulty ladder, `tools/frames.mjs` the airframe balance, `tools/sides.mjs` checks team modes are 50/50, `tools/campaign.mjs` how often a stand-in pilot meets each mission goal, `tools/badges.mjs <url>` stages every badge.
 
 All rights reserved; source is public to read.

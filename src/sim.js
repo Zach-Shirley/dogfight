@@ -65,10 +65,13 @@ export class World {
     const names = NAMES.slice(); for (let i = names.length - 1; i > 0; i--) { const j = (this.R() * (i + 1)) | 0;[names[i], names[j]] = [names[j], names[i]]; }
     this.player = null;
     if (!opts.noPlayer) this.player = this.addPlane({ name: opts.name || 'You', isPlayer: true, team: 0, skill: 1, livery: opts.livery || 'classic', trail: opts.trail || 'classic', color: opts.color || '#f7f1e3', frame: opts.frame, startMissiles: opts.startMissiles });
+    const teamN = {}; let lastSkill = 1;
     for (let i = 0; i < nBots; i++) {
-      const r = this.R(); const skill = opts.skills ? opts.skills[i % opts.skills.length] : r < mix[0] ? 0 : r < mix[0] + mix[1] ? 1 : 2;
+      // teams: bots come in pairs, one per side, with the same skill, so neither side is luckier
+      const r = this.teamed && i % 2 ? -1 : this.R(); const skill = opts.skills ? opts.skills[i % opts.skills.length] : r < 0 ? lastSkill : r < mix[0] ? 0 : r < mix[0] + mix[1] ? 1 : 2; lastSkill = skill;
       const team = this.teamed ? (this.player ? (i % 2 === 0 ? 1 : 0) : i % 2) : -1;
-      const fr = opts.frames ? opts.frames[i % opts.frames.length] : ['dart', 'dart', 'glider', 'jet'][i % 4];
+      const ti = this.teamed ? (teamN[team] = (teamN[team] ?? -1) + 1) : i; // frames cycle within each team so both sides get the same mix
+      const fr = opts.frames ? opts.frames[i % opts.frames.length] : ['dart', 'jet', 'dart', 'glider'][ti % 4];
       this.addPlane({ frame: fr, name: names[i % names.length] + (i >= names.length ? ' ' + (1 + (i / names.length | 0)) : ''), skill, team, color: this.teamed ? TEAM_COLORS[team] : BOT_COLORS[i % BOT_COLORS.length] });
     }
     // a team world has player + bots: balance team sizes (player counts for team 0)
