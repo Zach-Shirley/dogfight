@@ -81,7 +81,7 @@ export class World {
   makeBlimps() {
     for (let t = 0; t < 2; t++) {
       const cx = this.size * (t ? 0.75 : 0.25), cy = this.size * 0.5;
-      this.blimps.push({ team: t, x: cx, y: cy, cx, cy, orbit: 260, ph: t * Math.PI, a: 0, hp: 2000, maxHp: 2000, fireCd: 0, alive: true, hitT: -9 });
+      this.blimps.push({ team: t, x: cx, y: cy, cx, cy, orbit: 260, ph: t * Math.PI, a: 0, hp: 1300, maxHp: 1300, fireCd: 0, alive: true, hitT: -9 });
     }
   }
   addPlane(o) {
@@ -323,7 +323,7 @@ export class World {
   // ---- blimps ----
   inBlimp(b, x, y) { const dx = x - b.x, dy = y - b.y, c = Math.cos(-b.a), s = Math.sin(-b.a), lx = dx * c - dy * s, ly = dx * s + dy * c; return (lx / 118) ** 2 + (ly / 44) ** 2 < 1; }
   hitBlimp(b, dmg, src) {
-    if (!b.alive) return; b.hp -= dmg; b.hitT = this.t;
+    if (!b.alive) return; b.hp -= dmg; b.hitT = this.t; if (src) b.lastAttacker = src;
     if (src && src.life) { src.life.blimpDmg += dmg; src.blimpBank = (src.blimpBank || 0) + dmg; while (src.blimpBank >= 25) { src.blimpBank -= 25; src.score += 10; } }
     this.emit({ type: 'blimpHit', b, src });
     if (b.hp <= 0) { b.hp = 0; b.alive = false; this.emit({ type: 'explode', x: b.x, y: b.y, big: true }); this.emit({ type: 'blimpDown', b, src }); if (src) src.score += 300; this.endRound(1 - b.team); }
@@ -382,6 +382,7 @@ export class World {
       if (isB ? !t.alive : !t.alive) { ai.mode = 'roam'; ai.target = null; }
       else {
         const dx = t.x - p.x, dy = t.y - p.y, d = Math.hypot(dx, dy);
+        if (ai.role === 'defend' && this.mode === 'blimp') { const mine = this.blimps[p.team]; if (mine.alive && Math.hypot(p.x - mine.x, p.y - mine.y) > 1700) { ai.mode = 'roam'; ai.target = null; ai.wp = null; return; } }
         const tvx = isB ? 0 : t.vx, tvy = isB ? 0 : t.vy;
         const tt = d / (P.bulletSpd + p.spd * 0.6) * sk.lead, ax = t.x + tvx * tt, ay = t.y + tvy * tt;
         const aimA = Math.atan2(ay - p.y, ax - p.x), off = Math.abs(angDiff(aimA + ai.err, p.a));
@@ -400,7 +401,7 @@ export class World {
         if (p.locked && ai.missileOk && p.lockOn === t) { c.missile = true; ai.missileOk = false; }
       }
     } else {
-      if (!ai.wp || Math.hypot(ai.wp.x - p.x, ai.wp.y - p.y) < 80 || (ai.wp.kind && !ai.wp.live)) ai.wp = this.pickWaypoint(p);
+      if (!ai.wp || Math.hypot(ai.wp.x - p.x, ai.wp.y - p.y) < 80 || (ai.wp.kind && !ai.wp.live) || (ai.wp.follow && this.t > (ai.wpT || 0))) { ai.wp = this.pickWaypoint(p); ai.wpT = this.t + 0.8; }
       c.heading = Math.atan2(ai.wp.y - p.y, ai.wp.x - p.x);
     }
     if (p.x < 220 || p.y < 220 || p.x > s - 220 || p.y > s - 220) { const home = Math.atan2(s / 2 - p.y, s / 2 - p.x); if (c.heading == null || Math.abs(angDiff(home, c.heading)) > 1.4) { c.heading = home; c.turn = 0; } }
@@ -438,12 +439,19 @@ export class World {
         let crowd = 0; for (const o of this.planes) if (o !== q && o.alive && this.enemies(p, o) && Math.abs(o.x - q.x) < 350 && Math.abs(o.y - q.y) < 350) crowd++;
         sc += crowd * 120;
       }
-      if (teamBlimp) { const mine = this.blimps[p.team]; if (mine && Math.hypot(q.x - mine.x, q.y - mine.y) < 900) sc -= 250; }
+      if (teamBlimp) {
+        const mine = this.blimps[p.team], dm = mine && mine.alive ? Math.hypot(q.x - mine.x, q.y - mine.y) : 1e9;
+        if (dm < 900) sc -= 250;
+        if (ai.role === 'defend') { if (dm > 1500) continue; sc -= 300; if (mine.lastAttacker === q && this.t - mine.hitT < 3) sc -= 500; }
+        if (ai.role === 'escort' && ai.escort && ai.escort.alive) { const de = Math.hypot(q.x - ai.escort.x, q.y - ai.escort.y); if (de < 650) sc -= 380; if (q.ai && q.ai.target === ai.escort) sc -= 300; }
+      }
+      if (this.mode === 'teams' && q.ai && q.ai.target && q.ai.target !== p && q.ai.target.team === p.team && q.ai.mode === 'chase') sc -= 180; // help a wingman
       if (sc < bs) { bs = sc; best = q; }
     }
     if (teamBlimp && ai.role === 'attack') {
-      const eb = this.blimps[1 - p.team]; if (eb && eb.alive && (!best || bs > 450)) best = eb;
+      const eb = this.blimps[1 - p.team]; if (eb && eb.alive && (!best || bs > 300)) best = eb;
     }
+    if (teamBlimp && ai.role === 'escort' && (!ai.escort || !ai.escort.alive)) ai.escort = this.planes.find(q => q.alive && q.team === p.team && q.ai.role === 'attack') || null;
     if (best) { ai.mode = 'chase'; ai.target = best; ai.boost = this.R() < sk.boostChase; ai.missileOk = this.R() < sk.missileRate; }
     else { ai.mode = 'roam'; ai.target = null; }
   }
@@ -452,9 +460,21 @@ export class World {
     let best = null, bd = 1500;
     for (const k of this.pickups) { if (!k.live) continue; if (k.kind === 'missile' && p.missiles >= P.maxMissiles) continue; if (k.kind === 'repair' && p.hp > 80) continue; const d = Math.hypot(k.x - p.x, k.y - p.y); if (d < bd) { bd = d; best = k; } }
     if (best && this.R() < 0.75) return best;
-    if (this.mode === 'blimp') { const eb = this.blimps[1 - p.team]; if (eb && eb.alive && p.ai.role === 'attack') return { x: eb.x, y: eb.y }; }
+    if (this.mode === 'blimp') {
+      const eb = this.blimps[1 - p.team], mine = this.blimps[p.team], role = p.ai.role;
+      if (role === 'attack' && eb && eb.alive) return { x: eb.x, y: eb.y };
+      if (role === 'defend' && mine && mine.alive) { const a = this.R() * 6.283; return { x: mine.x + Math.cos(a) * 380, y: mine.y + Math.sin(a) * 300 }; }
+      if (role === 'escort' && p.ai.escort && p.ai.escort.alive) { const e = p.ai.escort; return { x: e.x - Math.cos(e.a) * 160, y: e.y - Math.sin(e.a) * 160, follow: true }; }
+    }
+    if (this.mode === 'teams' && this.R() < 0.5) { // drift toward the nearest wingman so teams fly in loose groups
+      let bw = null, bd2 = 2200; for (const q of this.planes) if (q !== p && q.alive && q.team === p.team) { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d > 250 && d < bd2) { bd2 = d; bw = q; } }
+      if (bw) return { x: bw.x - Math.cos(bw.a) * 200, y: bw.y - Math.sin(bw.a) * 200, follow: true };
+    }
     return { x: 300 + this.R() * (this.size - 600), y: 300 + this.R() * (this.size - 600) };
   }
-  assignRoles() { if (this.mode !== 'blimp') return; let i = 0; for (const p of this.planes) if (!p.isPlayer) p.ai.role = (i++ % 5 < 2) ? 'attack' : 'fight'; }
+  assignRoles() { // blimp: per team 2 of 5 attack, 2 defend, 1 escorts an attacker
+    if (this.mode !== 'blimp') return; const n = [0, 0];
+    for (const p of this.planes) if (!p.isPlayer) { const k = n[p.team]++ % 5; p.ai.role = k < 2 ? 'attack' : k < 4 ? 'defend' : 'escort'; }
+  }
   leaderboard() { return this.planes.filter(p => p.alive || p.isPlayer || this.teamed).sort((a, b) => b.score - a.score); }
 }

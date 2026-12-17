@@ -48,7 +48,9 @@ $('quit').onclick = () => { world = null; showMenu(); };
 $('resume').onclick = () => resume();
 $('pauseBtn').onclick = () => pause();
 const toggleMute = () => { S.muted = !S.muted; sfx.setMuted(S.muted); save(S); muteLabels(); };
-function muteLabels() { $('muteBtn').textContent = S.muted ? '🔇' : '🔊'; $('muteBtn2').textContent = S.muted ? 'Sound: off' : 'Sound: on'; $('autofireBtn').textContent = 'Auto-guns: ' + ({ touch: 'touch', on: 'on', off: 'off' })[S.autofire]; }
+function muteLabels() { $('hapticBtn').textContent = 'Vibration: ' + (S.haptics ? 'on' : 'off'); $('handBtn').textContent = 'Buttons: ' + (S.hand === 'left' ? 'left' : 'right'); document.body.classList.toggle('lefty', S.hand === 'left'); $('muteBtn').textContent = S.muted ? '🔇' : '🔊'; $('muteBtn2').textContent = S.muted ? 'Sound: off' : 'Sound: on'; $('autofireBtn').textContent = 'Auto-guns: ' + ({ touch: 'touch', on: 'on', off: 'off' })[S.autofire]; }
+$('hapticBtn').onclick = () => { S.haptics = !S.haptics; save(S); muteLabels(); if (S.haptics) buzz(30, 'test'); };
+$('handBtn').onclick = () => { S.hand = S.hand === 'left' ? 'right' : 'left'; save(S); muteLabels(); };
 $('muteBtn').onclick = toggleMute; $('muteBtn2').onclick = toggleMute;
 $('autofireBtn').onclick = () => { S.autofire = ({ touch: 'on', on: 'off', off: 'touch' })[S.autofire]; save(S); muteLabels(); };
 muteLabels();
@@ -216,7 +218,9 @@ function applyInput() {
 
 // ---------- events -> feedback ----------
 const STREAK_NAMES = { 2: 'DOUBLE!', 3: 'TRIPLE!', 4: 'QUAD!', 5: 'FIVE ALARM!', 6: 'RAMPAGE!', 8: 'UNSTOPPABLE!', 10: 'UNTOUCHABLE!' };
-let bannerTimer = 0;
+let bannerTimer = 0, killTimer = 0; const buzzT = {};
+function buzz(ms, key) { if (!S.haptics || !navigator.vibrate || !isTouch) return; const t = performance.now(); if (buzzT[key] && t - buzzT[key] < 250) return; buzzT[key] = t; try { navigator.vibrate(ms); } catch { } }
+function killMsg(t, sub) { const el = $('killMsg'); el.innerHTML = t + `<small>${sub}</small>`; el.classList.remove('show'); void el.offsetWidth; el.classList.add('show'); clearTimeout(killTimer); killTimer = setTimeout(() => el.classList.remove('show'), 1400); }
 function banner(t, sub) { const el = $('banner'); el.innerHTML = t + (sub ? `<small>${sub}</small>` : ''); el.classList.add('show'); clearTimeout(bannerTimer); bannerTimer = setTimeout(() => el.classList.remove('show'), 1500); }
 function feed(html, mine) { const el = $('feed'), d = document.createElement('div'); d.innerHTML = html; if (mine) d.className = 'mine'; el.prepend(d); while (el.children.length > (isTouch ? 3 : 5)) el.lastChild.remove(); setTimeout(() => d.remove(), 5000); }
 const esc = s => String(s).replace(/[&<>]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[ch]);
@@ -226,8 +230,9 @@ function handleEvents() {
     switch (e.type) {
       case 'shot': if (e.p === me) sfx.gun(); break;
       case 'hit':
-        if (e.p === me) { sfx.hurt(); R.shake = Math.min(1, R.shake + (e.kind === 'missile' ? 0.8 : 0.15)); }
-        else if (e.src === me) { sfx.hit(); R.burst(e.p.x, e.p.y, 3, ['#fff', '#ffd166'], 120, 0.3); }
+        if (e.p === me) { sfx.hurt(); R.shake = Math.min(1, R.shake + (e.kind === 'missile' ? 0.8 : 0.15)); buzz(e.kind === 'missile' ? 60 : 12, 'hurt');
+          if (e.src) { const a = Math.atan2(e.src.y - me.y, e.src.x - me.x), old = R.dmgDirs.find(d => Math.abs(angDiff(d.a, a)) < 0.4); if (old) { old.t = old.max; old.a = a; } else R.dmgDirs.push({ a, t: 0.9, max: 0.9 }); } }
+        else if (e.src === me) { sfx.hit(); R.burst(e.p.x, e.p.y, 3, ['#fff', '#ffd166'], 120, 0.3); const old = R.marks.find(m => m.p === e.p && !m.kill); if (old) old.t = old.max; else R.marks.push({ p: e.p, t: 0.3, max: 0.3 }); }
         break;
       case 'explode':
         if (e.big) R.burst(e.x, e.y, 60, ['#e4572e', '#ffd166', '#2b2a33', '#fbfaf5'], 400, 1.6);
@@ -239,8 +244,8 @@ function handleEvents() {
         const k = e.killer, v = e.victim, icon = e.kind === 'missile' ? '➶' : '✕';
         const nm = p => `<span style="color:${world.teamed ? TEAM_COLORS[p.team] : 'inherit'}">${esc(p === me ? 'You' : p.name)}</span>`;
         if (k) feed(`${nm(k)} ${icon} ${nm(v)}${e.wasAce ? ' ★' : ''}`, k === me || v === me); else feed(`${nm(v)} went down`, v === me);
-        if (k === me) { R.floater(v.x, v.y - 20, '+' + e.pts, '#e4572e'); S.stats.kills++; if (e.kind === 'missile') S.stats.missiles++; S.stats.bestStreak = Math.max(S.stats.bestStreak, me.streak); save(S); if (e.wasAce) banner('ACE DOWN!', '+150'); }
-        if (v === me) { flight.killedBy = k ? k.name : null; S.stats.deaths++; save(S); if (world.teamed) { $('respawn').classList.remove('hidden'); } }
+        if (k === me) { R.marks = R.marks.filter(m => m.p !== v); R.marks.push({ x: v.x, y: v.y, t: 0.6, max: 0.6, kill: true }); killMsg(`SHOT DOWN ${esc(v.name)}`, '+' + e.pts + (e.kind === 'missile' ? ' · missile' : '')); buzz(35, 'kill'); R.floater(v.x, v.y - 20, '+' + e.pts, '#e4572e'); S.stats.kills++; if (e.kind === 'missile') S.stats.missiles++; S.stats.bestStreak = Math.max(S.stats.bestStreak, me.streak); save(S); if (e.wasAce) banner('ACE DOWN!', '+150'); }
+        if (v === me) { flight.killedBy = k ? k.name : null; flight.killer = k && k !== me ? k : null; buzz(120, 'dead'); S.stats.deaths++; save(S); if (world.teamed) { $('respawn').classList.remove('hidden'); } }
         break;
       }
       case 'assist': if (e.p === me) R.floater(me.x, me.y - 40, '+40 assist', '#2a9d8f'); break;
@@ -250,7 +255,7 @@ function handleEvents() {
       case 'missile': if (e.p === me || near(e.p.x, e.p.y, 500)) sfx.missile(); break;
       case 'pickup': if (e.p === me) { sfx.pickup(); R.floater(e.x, e.y - 20, { missile: '+2 MISSILES', flare: '+2 FLARES', repair: 'REPAIRED', star: '+25 · BOOST FULL' }[e.kind], '#2b2a33'); } break;
       case 'overheat': if (e.p === me) sfx.overheat(); break;
-      case 'playerDead': flight.deadAt = performance.now(); break;
+      case 'playerDead': flight.deadAt = performance.now(); if (flight.killer) { $('respawn').textContent = `Shot down by ${flight.killer.name}`; $('respawn').classList.remove('hidden'); } break;
       case 'blimpDown': banner(e.b.team === me.team ? 'OUR BLIMP IS DOWN' : 'ENEMY BLIMP DOWN!'); break;
       case 'roundEnd': flight.roundEndAt = performance.now(); break;
     }
@@ -281,7 +286,9 @@ function hud() {
     else $('teamBar').innerHTML = `<span style="color:${TEAM_COLORS[0]}">${TEAM_NAMES[0]} ${world.teamScore[0]}</span> – <span style="color:${TEAM_COLORS[1]}">${world.teamScore[1]} ${TEAM_NAMES[1]}</span>`;
     $('timer').textContent = fmtT(world.timeLeft);
   }
-  if (!me.alive && world.teamed && !world.over) $('respawn').textContent = `Back in the air in ${Math.ceil(me.respawnT)}…`; else $('respawn').classList.add('hidden');
+  if (!me.alive && world.teamed && !world.over) { $('respawn').textContent = (flight.killer ? `Shot down by ${flight.killer.name} · ` : '') + `back in ${Math.ceil(me.respawnT)}…`; $('respawn').classList.remove('hidden'); } else if (world.teamed || me.alive) $('respawn').classList.add('hidden');
+  if (me.alive) flight.killer = null;
+  const lf = me.missiles > 0 && me.lockOn ? Math.min(1, me.lockT / P.lockTime) : 0; $('btnMissile').style.setProperty('--lock', (lf * 360) + 'deg');
   if (me.alive && !me.ctl._wasAlive) $('respawn').classList.add('hidden');
 }
 function setBar(id, f) { $(id).querySelector('i').style.width = Math.max(0, Math.min(1, f)) * 100 + '%'; }
@@ -305,7 +312,9 @@ function frame(now) {
     $('warn').classList.toggle('hidden', !warned); if (warned) sfx.warn();
     $('edgeWarn').classList.toggle('hidden', !(me.alive && me.outside));
     if (me.alive && me.lockOn && me.missiles > 0) { if (me.locked && lockWas !== 2) { sfx.locked(); lockWas = 2; } else if (!me.locked) { if (lockWas !== 1) sfx.lock(); lockWas = 1; } } else lockWas = 0;
-    if (flight.deadAt && performance.now() - flight.deadAt > 1400) { flight.deadAt = 0; gameOver('dead'); }
+    if (!me.alive && flight.killer && flight.killer.alive) R.follow(flight.killer, dt); // kill cam
+    R.aimHeading = me.alive && ctl.stick ? ctl.stickHeading : null;
+    if (flight.deadAt && performance.now() - flight.deadAt > (flight.killer ? 2100 : 1400)) { flight.deadAt = 0; $('respawn').classList.add('hidden'); gameOver('dead'); }
     if (flight.roundEndAt && performance.now() - flight.roundEndAt > 1600) { flight.roundEndAt = 0; checkBadges(); gameOver('round'); }
   } else if (state === 'menu' && world) {
     const p = world.planes.find(q => q.alive && q.id === world.aceId) || world.planes.find(q => q.alive); if (p) R.follow(p, dt);

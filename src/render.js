@@ -7,7 +7,7 @@ const FIELDS = ['#dfe5c2', '#efdca6', '#f3cfa8', '#cbe2d6', '#e5dbee', '#d6e3bd'
 export class Renderer {
   constructor(canvas, mini) {
     this.cv = canvas; this.c = canvas.getContext('2d'); this.mini = mini; this.mc = mini.getContext('2d');
-    this.cam = { x: 0, y: 0, z: 1 }; this.parts = []; this.shake = 0; this.cloudImgs = new Map(); this.floaters = [];
+    this.cam = { x: 0, y: 0, z: 1 }; this.marks = []; this.dmgDirs = []; this.aimHeading = null; this.parts = []; this.shake = 0; this.cloudImgs = new Map(); this.floaters = [];
     this.resize();
   }
   resize() {
@@ -57,6 +57,8 @@ export class Renderer {
     this.parts = this.parts.filter(q => q.life > 0);
     for (const f of this.floaters) { f.t -= dt; f.y -= 30 * dt; } this.floaters = this.floaters.filter(f => f.t > 0);
     this.shake = Math.max(0, this.shake - dt * 2);
+    for (const m of this.marks) m.t -= dt; this.marks = this.marks.filter(m => m.t > 0);
+    for (const m of this.dmgDirs) m.t -= dt; this.dmgDirs = this.dmgDirs.filter(m => m.t > 0);
   }
   follow(p, dt, snap) {
     const look = 0.35; const tx = p.x + p.vx * look, ty = p.y + p.vy * look;
@@ -149,7 +151,22 @@ export class Renderer {
       c.strokeStyle = me.locked ? '#e4572e' : INK; c.lineWidth = 2.5;
       for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + Math.PI / 4 + (me.locked ? 0 : t * 3); c.beginPath(); c.arc(q.x, q.y, r, a - 0.35, a + 0.35); c.stroke(); }
     }
-    // incoming missile arrows on screen edge handled in HUD; floaters:
+    // steering intent (touch): dashed arc from the nose toward where the thumb points
+    if (me && me.alive && this.aimHeading != null && Math.abs(Math.atan2(Math.sin(this.aimHeading - me.a), Math.cos(this.aimHeading - me.a))) > 0.08) {
+      const a0 = me.a, d = Math.atan2(Math.sin(this.aimHeading - a0), Math.cos(this.aimHeading - a0));
+      c.strokeStyle = 'rgba(43,42,51,0.55)'; c.lineWidth = 3; c.setLineDash([6, 6]); c.beginPath(); c.arc(me.x, me.y, 44, a0, a0 + d, d < 0); c.stroke(); c.setLineDash([]);
+      const ex = me.x + Math.cos(this.aimHeading) * 44, ey = me.y + Math.sin(this.aimHeading) * 44; c.fillStyle = '#e4572e'; c.beginPath(); c.arc(ex, ey, 5, 0, 7); c.fill();
+    }
+    // hit markers
+    for (const m of this.marks) {
+      const p = m.p, x = p ? p.x : m.x, y = p ? p.y : m.y, f = m.t / m.max, r0 = m.kill ? 20 + (1 - f) * 26 : 16, r1 = r0 + (m.kill ? 14 : 9);
+      c.globalAlpha = Math.min(1, f * 2); c.lineCap = 'round';
+      for (const pass of [0, 1]) { c.strokeStyle = pass ? (m.kill ? '#e4572e' : '#fbfaf5') : INK; c.lineWidth = pass ? (m.kill ? 4 : 3) : (m.kill ? 7 : 5.5);
+        c.beginPath(); for (let i = 0; i < 4; i++) { const a = Math.PI / 4 + i * Math.PI / 2; c.moveTo(x + Math.cos(a) * r0, y + Math.sin(a) * r0); c.lineTo(x + Math.cos(a) * r1, y + Math.sin(a) * r1); } c.stroke(); }
+      if (m.kill) { c.strokeStyle = '#e4572e'; c.lineWidth = 3; c.beginPath(); c.arc(x, y, 10 + (1 - f) * 60, 0, 7); c.stroke(); }
+    }
+    c.globalAlpha = 1;
+    // floaters:
     c.font = `800 ${Math.round(16 / Math.min(1, z))}px "Trebuchet MS", system-ui, sans-serif`;
     for (const f of this.floaters) { c.globalAlpha = Math.min(1, f.t * 2); c.lineWidth = 4; c.strokeStyle = '#fbfaf5'; c.strokeText(f.text, f.x, f.y); c.fillStyle = f.col; c.fillText(f.text, f.x, f.y); }
     c.globalAlpha = 1;
@@ -161,6 +178,9 @@ export class Renderer {
       const a = Math.atan2(ay - H / 2, ax - W / 2), ex = W / 2 + Math.cos(a) * (W / 2 - 30), ey = H / 2 + Math.sin(a) * (H / 2 - 30);
       c.save(); c.translate(Math.max(24, Math.min(W - 24, ex)), Math.max(24, Math.min(H - 24, ey))); c.rotate(a); c.fillStyle = '#e4572e'; c.beginPath(); c.moveTo(14, 0); c.lineTo(-8, -10); c.lineTo(-8, 10); c.fill(); c.restore();
     }
+    // damage direction wedges
+    for (const m of this.dmgDirs) { const f = m.t / m.max, R0 = Math.min(W, H) * 0.36; c.globalAlpha = f * 0.85; c.strokeStyle = '#e4572e'; c.lineWidth = 10; c.lineCap = 'round'; c.beginPath(); c.arc(W / 2, H / 2, R0, m.a - 0.28, m.a + 0.28); c.stroke(); c.strokeStyle = INK; c.lineWidth = 2; c.beginPath(); c.arc(W / 2, H / 2, R0 + 7, m.a - 0.28, m.a + 0.28); c.stroke(); }
+    c.globalAlpha = 1;
     if (opt && opt.edge) { c.fillStyle = 'rgba(228,87,46,0.12)'; c.fillRect(0, 0, W, H); }
   }
   drawPickup(c, k, t) {
