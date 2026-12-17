@@ -6,8 +6,8 @@ export const MODES = {
 };
 export const DIFFS = {
   easy: { name: 'Easy', mix: [0.62, 0.32, 0.06] },
-  normal: { name: 'Normal', mix: [0.3, 0.5, 0.2] },
-  hard: { name: 'Hard', mix: [0.08, 0.44, 0.48] },
+  normal: { name: 'Normal', mix: [0.3, 0.55, 0.15] },
+  hard: { name: 'Hard', mix: [0, 0.35, 0.65] },
 };
 export const SKIES = {
   light: { name: 'Light', bots: 20, size: 4200 },
@@ -16,16 +16,18 @@ export const SKIES = {
 };
 export const SKILL = [
   { name: 'Rookie', spread: 0.3, react: 0.62, aimErr: 0.35, lead: 0.15, cone: 0.24, fireRange: 760, flare: 0.15, sight: 720, breakHp: 0.15, boostChase: 0.15, missileRate: 0.25, heatCap: 1.01, jink: 0.1, evade: 0.25 },
-  { name: 'Veteran', spread: 0.08, react: 0.26, aimErr: 0.1, lead: 0.8, cone: 0.13, fireRange: 690, flare: 0.6, sight: 1050, breakHp: 0.28, boostChase: 0.6, missileRate: 0.7, heatCap: 0.86, jink: 0.6, evade: 0.7 },
+  { name: 'Veteran', spread: 0.22, react: 0.26, aimErr: 0.2, lead: 0.8, cone: 0.13, fireRange: 690, flare: 0.6, sight: 1050, breakHp: 0.28, boostChase: 0.6, missileRate: 0.7, heatCap: 0.86, jink: 0.6, evade: 0.7 },
   { name: 'Ace', spread: 0.02, react: 0.1, aimErr: 0.015, lead: 1, cone: 0.08, fireRange: 760, flare: 0.92, sight: 1300, breakHp: 0.18, boostChase: 1, missileRate: 1, heatCap: 0.78, jink: 0.9, evade: 0.95 },
+  // 3: fixed yardstick pilot for tools/probe.mjs only (never spawned in games)
+  { name: 'Probe', spread: 0.08, react: 0.26, aimErr: 0.1, lead: 0.8, cone: 0.13, fireRange: 690, flare: 0.6, sight: 1050, breakHp: 0.28, boostChase: 0.6, missileRate: 0.7, heatCap: 0.86, jink: 0.6, evade: 0.7 },
 ];
 export const P = {
   cruise: 300, boost: 430, slow: 205, accel: 230, turn: 2.7, hp: 100,
   energyDrain: 30, energyRegen: 11, draftRegen: 36, draftSpeed: 70,
-  bulletSpd: 780, bulletLife: 0.8, bulletDmg: 3.5, fireInt: 0.1, heatShot: 0.06, heatCool: 0.5, heatResume: 0.3,
+  bulletSpd: 780, bulletLife: 0.8, bulletDmg: 3, fireInt: 0.1, heatShot: 0.06, heatCool: 0.5, heatResume: 0.3,
   missileSpd: 660, missileTurn: 2.45, missileLife: 4.6, missileDmg: 62, lockRange: 780, lockCone: 0.42, lockTime: 0.65,
   flareCd: 1.4, flareLife: 1.7, radius: 15, maxMissiles: 4, maxFlares: 5, startFlares: 3,
-  regenDelay: 5, regen: 4, invuln: 2, assistWindow: 6,
+  regenDelay: 4, regen: 7, invuln: 2, assistWindow: 6,
 };
 export const NAMES = ['Biscuit', 'Nimbus', 'Kestrel', 'Paper Tiger', 'Loopy', 'Zephyr', 'Gusty', 'Flapjack', 'Comet', 'Skylark', 'Dart', 'Origami', 'Crane', 'Pip', 'Ruckus', 'Mango', 'Pinwheel', 'Blink', 'Sprocket', 'Tumble', 'Wren', 'Nova', 'Halo', 'Breeze', 'Jinx', 'Kite', 'Fizz', 'Rook', 'Swoop', 'Bandit', 'Sundog', 'Pepper', 'Scout', 'Ziggy', 'Moth', 'Tango', 'Willow', 'Ember', 'Drift', 'Echo', 'Hornet', 'Taffy', 'Noodle', 'Gale', 'Sparrow', 'Pickle'];
 export const BOT_COLORS = ['#c2b8a3', '#2a9d8f', '#e9c46a', '#f4a261', '#7b6cd9', '#3d8bd9', '#d94f8a', '#58a55c', '#f7f1e3', '#ef8354'];
@@ -390,11 +392,11 @@ export class World {
         c.boost = ai.boost && d > 480 && p.energy > 30;
         // stuck circling? good pilots extend out and come back nose-on
         if (!isB && d < 500 && off > 0.7) ai.circleT = (ai.circleT || 0) + dt; else ai.circleT = Math.max(0, (ai.circleT || 0) - dt * 2);
-        const lim = [99, 5, 8][p.skill];
+        const lim = [99, 5, 8, 5][p.skill];
         if (ai.circleT > lim && p.energy > 30) { ai.mode = 'extend'; ai.extA = p.a; ai.extT = 1.3 + this.R() * 0.6; ai.circleT = 0; }
         c.brake = !isB && p.skill > 0 && (p.skill === 2 ? d < 300 && off > 0.7 : d < 240 && off > 0.9);
         // throttle discipline: hang back at gun range instead of overrunning the target
-        if (!isB && p.skill > 0 && off < 0.6 && d < (p.skill === 2 ? 190 : 140)) { c.brake = true; c.boost = false; } // tighten the turn when overshooting
+        if (!isB && p.skill > 0 && off < 0.6 && d < (p.skill === 2 ? 150 : p.skill === 3 ? 140 : 230)) { c.brake = true; c.boost = false; } // tighten the turn when overshooting
         if (p.locked && ai.missileOk && p.lockOn === t) { c.missile = true; ai.missileOk = false; }
       }
     } else {
@@ -430,7 +432,12 @@ export class World {
       const dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy);
       if (d > sk.sight || (q.inCloud && d > 200)) continue;
       const off = Math.abs(angDiff(Math.atan2(dy, dx), p.a)), facing = Math.abs(angDiff(Math.atan2(-dy, -dx), q.a)) < 0.5;
-      let sc = d + off * 260 + (facing ? [0, 150, 380][p.skill] : 0) - (this.aceId === q.id ? 220 : 0) - (q.hp < 40 ? 160 : 0) + (q.invuln > 0 ? 600 : 0) - (q === ai.target ? 180 : 0) - (q.isPlayer ? [0, 20, 50][p.skill] : 0);
+      let sc = d + off * 260 + (facing ? [0, 150, 150, 150][p.skill] : 0) - (this.aceId === q.id ? 220 : 0) - (q.hp < 40 ? 160 : 0) + (q.invuln > 0 ? 600 : 0) - (q === ai.target ? 180 : 0) - (q.isPlayer ? [0, 20, 50, 20][p.skill] : 0);
+      if (p.skill === 2) { // aces third-party: prefer pilots busy with someone else, avoid crowds
+        if (q.ai && q.ai.target && q.ai.target !== p) sc -= 200;
+        let crowd = 0; for (const o of this.planes) if (o !== q && o.alive && this.enemies(p, o) && Math.abs(o.x - q.x) < 350 && Math.abs(o.y - q.y) < 350) crowd++;
+        sc += crowd * 120;
+      }
       if (teamBlimp) { const mine = this.blimps[p.team]; if (mine && Math.hypot(q.x - mine.x, q.y - mine.y) < 900) sc -= 250; }
       if (sc < bs) { bs = sc; best = q; }
     }
