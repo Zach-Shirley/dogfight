@@ -16,6 +16,7 @@ export const LIVERIES = {
   thunder: { name: 'Thunderhead', base: '#4a5578' },
   medal: { name: 'Daily Medal', base: '#f7f1e3' },
   owl: { name: 'Night Owl', base: '#2f3560' },
+  wings: { name: 'Campaign Wings', base: '#264653' },
 };
 export const TRAILS = {
   classic: { name: 'Smoke' }, puff: { name: 'Puffs' }, confetti: { name: 'Confetti' }, sparkle: { name: 'Sparkle' },
@@ -69,6 +70,7 @@ function pattern(c, l, base) {
     case 'zeppelin': c.strokeStyle = '#7b6cd9'; c.lineWidth = 2; for (let r = 6; r < 40; r += 7) { c.beginPath(); c.arc(-6, 0, r, 0, 7); c.stroke(); } break;
     case 'thunder': c.fillStyle = '#c8d6e5'; for (const [x, y, r] of [[-12, -10, 7], [-4, -13, 6], [-14, 9, 6], [-5, 12, 6]]) { c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); } c.fillStyle = '#ffd166'; c.strokeStyle = '#2b2a33'; c.lineWidth = 1; c.beginPath(); c.moveTo(14, -6); c.lineTo(4, 1); c.lineTo(10, 1); c.lineTo(0, 9); c.lineTo(6, 0); c.lineTo(0, 0); c.closePath(); c.fill(); c.stroke(); break;
     case 'medal': c.fillStyle = '#3d8bd9'; c.fillRect(-30, -6, 60, 4); c.fillStyle = '#e4572e'; c.fillRect(-30, 2, 60, 4); c.fillStyle = '#e9b949'; c.beginPath(); c.arc(-2, 0, 7, 0, 7); c.fill(); star(c, -2, 0, 5, '#fff6c9'); break;
+    case 'wings': c.fillStyle = '#e9b949'; c.strokeStyle = '#a87a12'; c.lineWidth = 1; for (const s of [-1, 1]) { c.beginPath(); c.moveTo(4, s * 3); c.quadraticCurveTo(-8, s * 6, -18, s * 16); c.quadraticCurveTo(-8, s * 10, -10, s * 4); c.closePath(); c.fill(); c.stroke(); } c.beginPath(); c.arc(5, 0, 4, 0, 7); c.fill(); c.stroke(); c.fillStyle = '#e4572e'; c.fillRect(-30, -1, 60, 2); break;
     case 'owl': c.fillStyle = '#e9c46a'; c.beginPath(); c.arc(4, -7, 5, 0, 7); c.arc(4, 7, 5, 0, 7); c.fill(); c.fillStyle = INK; c.beginPath(); c.arc(5, -7, 2.4, 0, 7); c.arc(5, 7, 2.4, 0, 7); c.fill(); c.fillStyle = '#f4a261'; c.beginPath(); c.moveTo(14, 0); c.lineTo(9, -2.5); c.lineTo(9, 2.5); c.fill(); c.strokeStyle = '#8c93c9'; c.lineWidth = 1.5; for (const s of [-1, 1]) { c.beginPath(); c.moveTo(-6, s * 10); c.lineTo(-16, s * 16); c.moveTo(-10, s * 6); c.lineTo(-20, s * 10); c.stroke(); } break;
     case 'midnight': c.fillStyle = '#fff'; for (const [x, y] of [[8, -5], [-6, -12], [-12, 10], [2, 9], [-17, -3], [16, 2], [-2, -2]]) { c.beginPath(); c.arc(x, y, 1.1, 0, 7); c.fill(); } star(c, -8, 2, 4, '#ffd166'); break;
   }

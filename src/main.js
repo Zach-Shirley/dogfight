@@ -1,7 +1,7 @@
 import { World, MODES, DIFFS, SKIES, WEATHER, FRAMES, P, TEAM_COLORS, TEAM_NAMES, angDiff } from './sim.js';
 import { Renderer } from './render.js';
 import { Sfx } from './audio.js';
-import { load, save, BADGES, unlockedLiveries, unlockedTrails, badgeFor, todayKey, dailyFor, dailyStreak } from './meta.js';
+import { load, save, BADGES, unlockedLiveries, unlockedTrails, badgeFor, todayKey, dailyFor, dailyStreak, MISSIONS, missionOpen } from './meta.js';
 import { LIVERIES, TRAILS, COLORS, planeSprite, drawTrail } from './art.js';
 
 const $ = id => document.getElementById(id);
@@ -40,11 +40,13 @@ function showMenu() {
   chips($('weathers'), WEATHER, 'weather', v => v.sub);
   bestLine();
   { const D = dailyFor(todayKey()), done = S.daily[D.key] && S.daily[D.key].done; const st = dailyStreak(S.daily); $('dailyBtn').innerHTML = `★ Daily${done ? ' ✓' : ''}${st ? ` <span class="streak">🔥 ${st}-day streak</span>` : ''}<small>${D.goal.text} · ${MODES[D.mode].short} · ${DIFFS[D.diff].name}${D.weather !== 'clear' ? ' · ' + WEATHER[D.weather].name : ''}</small>`; }
+  { const n = MISSIONS.filter((m, i) => S.campaign[i]).length, nx = MISSIONS.findIndex((m, i) => !S.campaign[i]); $('campBtn').innerHTML = `✈ Campaign${n === MISSIONS.length ? ' ✓' : ''}<small>${nx < 0 ? 'all 7 missions flown' : `Mission ${nx + 1}/7: ${MISSIONS[nx].name}`}</small>`; }
   if (!world) { world = new World({ mode: 'ffa', diff: 'normal', sky: 'light', noPlayer: true }); R.setWorld(world); me = null; R.follow(world.planes[0], 0, true); }
 }
 $('name').addEventListener('input', () => { S.name = $('name').value.trim().slice(0, 14); save(S); });
 $('play').onclick = () => start();
-$('again').onclick = () => start(flight && flight.daily);
+$('again').onclick = () => { const m = flight && flight.mission; if (m != null) return start(false, S.campaign[m] && m + 1 < MISSIONS.length ? m + 1 : m); start(flight && flight.daily); };
+$('campBtn').onclick = () => openPanel('campaign');
 $('dailyBtn').onclick = () => start(true);
 $('overMenu').onclick = () => { world = null; showMenu(); };
 $('quit').onclick = () => { world = null; showMenu(); };
@@ -59,7 +61,7 @@ $('autofireBtn').onclick = () => { S.autofire = ({ touch: 'on', on: 'off', off: 
 muteLabels();
 for (const [btn, panel] of [['hangarBtn', 'hangar'], ['overHangar', 'hangar'], ['badgesBtn', 'badges'], ['helpBtn', 'help']]) $(btn).onclick = () => openPanel(panel);
 for (const el of document.querySelectorAll('.panel .close')) el.onclick = () => { el.closest('.overlay').classList.add('hidden'); if (state === 'over') bestLine(); };
-function openPanel(id) { if (id === 'hangar') buildHangar(); if (id === 'badges') buildBadges(); $(id).classList.remove('hidden'); }
+function openPanel(id) { if (id === 'campaign') buildCampaign(); if (id === 'hangar') buildHangar(); if (id === 'badges') buildBadges(); $(id).classList.remove('hidden'); }
 
 function thumb(liv, col, trail) {
   const cv = document.createElement('canvas'); cv.width = 112; cv.height = 80; const c = cv.getContext('2d');
@@ -105,18 +107,19 @@ let toastTimer = 0;
 function toast(t, sub) { const el = $('toast'); el.innerHTML = t + (sub ? `<small>${sub}</small>` : ''); el.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), 2600); }
 
 // ---------- game flow ----------
-function start(daily) {
+function start(daily, mission) {
   sfx.init();
-  const D = daily ? dailyFor(todayKey()) : null;
-  world = new World({ mode: D ? D.mode : S.mode, diff: D ? D.diff : S.diff, sky: D ? D.sky : S.sky, weather: D ? D.weather : S.weather, seed: D ? D.seed : undefined, name: S.name || 'You', livery: S.livery, trail: S.trail, color: S.color, frame: S.frame });
+  const D = daily ? dailyFor(todayKey()) : mission != null ? MISSIONS[mission] : null;
+  world = new World({ mode: D ? D.mode : S.mode, diff: D ? D.diff : S.diff, sky: D ? D.sky : S.sky, weather: D ? D.weather : S.weather, seed: D ? D.seed : undefined, name: S.name || 'You', livery: S.livery, trail: S.trail, color: S.color, frame: S.frame, startMissiles: mission != null ? MISSIONS[mission].missiles : 0 });
   me = world.player; R.setWorld(world); R.follow(me, 0, true);
-  flight = { peakRank: 99, newBadges: [], start: performance.now(), killedBy: null, deadAt: 0, daily: D };
+  flight = { peakRank: 99, newBadges: [], start: performance.now(), killedBy: null, deadAt: 0, daily: daily ? D : null, mission: mission ?? null, goal: D ? D.goal : null };
   S.stats.flights++; save(S);
-  for (const id of ['menu', 'over', 'pause', 'hangar', 'badges', 'help']) $(id).classList.add('hidden');
+  for (const id of ['menu', 'over', 'pause', 'hangar', 'badges', 'help', 'campaign']) $(id).classList.add('hidden');
   $('hud').classList.remove('hidden'); $('feed').innerHTML = '';
   $('teamBar').classList.toggle('hidden', !world.teamed); $('timer').classList.toggle('hidden', !world.teamed);
   state = 'play'; acc = 0; last = performance.now();
-  if (D) showTip(`★ Daily challenge: <b>${D.goal.text}</b>`, 5000);
+  if (mission != null) showTip(`✈ Mission ${mission + 1}: ${D.name}<br><small>${D.brief}</small><br><b>${D.goal.text}</b>`, 6000);
+  else if (D) showTip(`★ Daily challenge: <b>${D.goal.text}</b>`, 5000);
   else if (!S.seenHelp) { showTip((isTouch ? 'Drag anywhere to steer. Guns fire on their own.' : 'Point the mouse to steer, click to shoot.') + '<br>Shoot planes down to climb the board. Contrails refill boost.', 7000); S.seenHelp = true; save(S); }
   else if (world.night) showTip('Night! Enemies run dark. Firing or boosting lights you up for everyone, so pick your moment.', 4500);
   else if (world.storm) showTip('Storm! Gusts shove every plane, so lean into the arrow.<br>Lightning shows who is hiding in clouds.', 4500);
@@ -133,8 +136,8 @@ function gameOver(kind) {
   state = 'over';
   const life = me.life, alive = (world.t - life.t0);
   S.stats.time += alive;
-  const D = flight.daily, key = D ? 'daily:' + D.key : bestKey(), prev = S.best[key] || 0, sc = me.score; if (sc > prev) S.best[key] = sc;
-  if (D && kind === 'round' && world.winner === me.team) dailyDone();
+  const D = flight.daily, M = flight.mission, key = M != null ? 'mission:' + M : D ? 'daily:' + D.key : bestKey(), prev = S.best[key] || 0, sc = me.score; if (sc > prev) S.best[key] = sc;
+  if (flight.goal && flight.goal.kind === 'win' && kind === 'round' && world.winner === me.team) goalDone();
   let title = 'Shot down', sub = flight.killedBy ? `by ${flight.killedBy}` : '';
   if (kind === 'round') {
     const w = world.winner, won = w === me.team;
@@ -148,7 +151,9 @@ function gameOver(kind) {
   const pk = flight.peakRank < 99 ? '#' + flight.peakRank : '—';
   $('overStats').innerHTML = stat('Score', me.score.toLocaleString()) + stat('Kills', world.teamed ? me.kills : life.kills) + stat('Best streak', world.teamed ? me.bestStreak : life.bestStreak) + stat(kind === 'round' ? 'Peak rank' : 'Time aloft', kind === 'round' ? pk : fmtT(alive)) + (kind !== 'round' ? stat('Peak rank', pk) + stat(sc > prev ? 'New best!' : 'Best here', (Math.max(sc, prev)).toLocaleString()) : stat('Best here', Math.max(sc, prev).toLocaleString()));
   const dd = D && S.daily[D.key];
-  $('overBadges').innerHTML = (D ? `<div>★ Daily: ${D.goal.text} — ${dd && dd.done ? 'done!' : 'not yet'}${dailyStreak(S.daily) ? ` · 🔥 ${dailyStreak(S.daily)}-day streak` : ''}</div>` : '') + ( flight.newBadges.length ? 'New: ' + flight.newBadges.map(b => '★ ' + b.name).join(' · ') + '<br><small>Equip unlocks in the Hangar</small>' : '');
+  const mm = M != null ? `<div>✈ Mission ${M + 1}: ${flight.goal.text} — ${S.campaign[M] ? 'complete!' + (M + 1 < MISSIONS.length ? ` Next: ${MISSIONS[M + 1].name}` : ' Campaign finished ★') : 'not yet'}</div>` : '';
+  $('again').textContent = M != null && S.campaign[M] && M + 1 < MISSIONS.length ? 'Next mission ▸' : 'Fly again';
+  $('overBadges').innerHTML = mm + (D ? `<div>★ Daily: ${D.goal.text} — ${dd && dd.done ? 'done!' : 'not yet'}${dailyStreak(S.daily) ? ` · 🔥 ${dailyStreak(S.daily)}-day streak` : ''}</div>` : '') + ( flight.newBadges.length ? 'New: ' + flight.newBadges.map(b => '★ ' + b.name).join(' · ') + '<br><small>Equip unlocks in the Hangar</small>' : '');
   $('over').classList.remove('hidden');
 }
 const pct = b => Math.round(b.hp / b.maxHp * 100);
@@ -159,6 +164,18 @@ function grant(id) {
   const b = BADGES.find(x => x.id === id); if (flight) flight.newBadges.push(b);
   toast('★ ' + b.name, 'Unlocked ' + (b.livery ? 'livery: ' + LIVERIES[b.livery].name : 'contrail: ' + TRAILS[b.trail].name)); sfx.badge();
 }
+function goalDone() { if (flight.mission != null) missionDone(); else dailyDone(); }
+function missionDone() { const i = flight.mission; if (S.campaign[i]) return; S.campaign[i] = Date.now(); save(S); banner('MISSION COMPLETE ✈', i + 1 < MISSIONS.length ? `Next: ${MISSIONS[i + 1].name}` : 'Campaign finished!'); if (MISSIONS.every((m, k) => S.campaign[k])) grant('campaign'); }
+function goalMet(g, l) { return (g.kind === 'score' && me.score >= g.n) || (g.kind === 'kills' && l.kills >= g.n) || (g.kind === 'streak' && me.streak >= g.n) || (g.kind === 'draft' && l.draftT >= g.n) || (g.kind === 'missile' && l.missileKills >= g.n) || (g.kind === 'acekill' && (l.aceKill || (world.aceId === me.id && me.score > 0))); }
+function buildCampaign() {
+  const el = $('missionList'); el.innerHTML = '';
+  MISSIONS.forEach((m, i) => {
+    const open = missionOpen(S, i), done = !!S.campaign[i], b = document.createElement('button'); b.className = 'mission' + (done ? ' done' : '') + (open ? '' : ' locked');
+    b.innerHTML = `<b>${i + 1}. ${m.name} ${done ? '✓' : open ? '' : '🔒'}</b><span>${m.goal.text}</span><small>${MODES[m.mode].short} · ${DIFFS[m.diff].name} · ${SKIES[m.sky].name}${m.weather !== 'clear' ? ' · ' + WEATHER[m.weather].name : ''}</small>`;
+    b.onclick = () => { if (!open) return toast('Locked', `Finish ${MISSIONS[i - 1].name} first`); start(false, i); };
+    el.appendChild(b);
+  });
+}
 function dailyDone() { const D = flight.daily; if (!D) return; const d = S.daily[D.key] || (S.daily[D.key] = {}); if (d.done) return; d.done = true; S.dailyBest = Math.max(S.dailyBest || 0, dailyStreak(S.daily)); save(S); const st = dailyStreak(S.daily); banner('DAILY COMPLETE ★', st > 1 ? `🔥 ${st}-day streak` : D.goal.text); grant('daily'); if (st >= 3) grant('streak3'); }
 function checkBadges() {
   if (!me || !me.life) return; const l = me.life;
@@ -167,7 +184,7 @@ function checkBadges() {
   if (l.aceKill) grant('acedown'); if (l.missileKills) grant('fox'); if (l.flareSaves) grant('flare');
   if (l.draftT >= 10) grant('draft'); if (l.cloudT >= 30) grant('cloud'); if (me.score >= 2000) grant('score2k');
   if (world.storm && l.kills >= 3) grant('storm'); if (l.boltKill) grant('boltkill'); if (world.night && l.kills >= 3) grant('owl');
-  const D = flight && flight.daily; if (D && !(S.daily[D.key] && S.daily[D.key].done)) { const g = D.goal; if ((g.kind === 'score' && me.score >= g.n) || (g.kind === 'kills' && l.kills >= g.n) || (g.kind === 'streak' && me.streak >= g.n)) dailyDone(); }
+  if (flight && flight.goal && goalMet(flight.goal, l)) { if (flight.mission != null ? !S.campaign[flight.mission] : !(S.daily[flight.daily.key] && S.daily[flight.daily.key].done)) goalDone(); }
   if (l.coolKills >= 5) grant('cool'); if (S.stats.kills >= 50) grant('vet'); if (l.pickups >= 15) grant('collect'); if (l.lowHpKill) grant('clutch');
 }
 

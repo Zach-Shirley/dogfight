@@ -139,3 +139,9 @@ body.lefty #feed { left: auto; right: 10px; align-items: flex-end; }
 @media (max-height: 500px) { #feed { bottom: 120px; } #tip { bottom: 120px; } }
 .daily .streak { font-size: 12px; background: var(--ink); color: #fff6c9; border-radius: 8px; padding: 1px 6px; margin-left: 4px; }
 .grid.frames { grid-template-columns: repeat(3, 1fr); } .grid.frames small { font-size: 9px; font-weight: 700; text-align: center; line-height: 1.2; }
+.row2 { display: flex; gap: 8px; margin: -4px 0 10px; } .row2 .daily { margin: 0; flex: 1; min-width: 0; }
+.daily.camp { background: var(--sky); color: #fff; } .daily.camp small { color: #eaf3ff; }
+#missionList { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; }
+.mission { text-align: left; border: 2.5px solid var(--ink); border-radius: 12px; background: #fff; padding: 8px 12px; box-shadow: 2px 2px 0 var(--ink); display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.mission b { font-size: 15px; } .mission small { font-size: 11px; opacity: 0.75; }
+.mission.done { background: #e3f2df; } .mission.locked { opacity: 0.5; }

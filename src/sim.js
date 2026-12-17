@@ -64,7 +64,7 @@ export class World {
     const nBots = opts.bots ?? sky.bots, mix = DIFFS[this.diff].mix;
     const names = NAMES.slice(); for (let i = names.length - 1; i > 0; i--) { const j = (this.R() * (i + 1)) | 0;[names[i], names[j]] = [names[j], names[i]]; }
     this.player = null;
-    if (!opts.noPlayer) this.player = this.addPlane({ name: opts.name || 'You', isPlayer: true, team: 0, skill: 1, livery: opts.livery || 'classic', trail: opts.trail || 'classic', color: opts.color || '#f7f1e3', frame: opts.frame });
+    if (!opts.noPlayer) this.player = this.addPlane({ name: opts.name || 'You', isPlayer: true, team: 0, skill: 1, livery: opts.livery || 'classic', trail: opts.trail || 'classic', color: opts.color || '#f7f1e3', frame: opts.frame, startMissiles: opts.startMissiles });
     for (let i = 0; i < nBots; i++) {
       const r = this.R(); const skill = opts.skills ? opts.skills[i % opts.skills.length] : r < mix[0] ? 0 : r < mix[0] + mix[1] ? 1 : 2;
       const team = this.teamed ? (this.player ? (i % 2 === 0 ? 1 : 0) : i % 2) : -1;
@@ -106,7 +106,7 @@ export class World {
       ai: { next: 0, mode: 'roam', target: null, wp: null, err: 0, jinkT: 0, jinkDir: 1, boost: false, missileOk: false, role: 'fight' },
       life: null,
     };
-    p.F = FRAMES[p.frame]; p.maxHp = p.F.hp; p.hp = p.maxHp; p.spd = P.cruise * p.F.spd;
+    p.startMissiles = o.startMissiles || 0; p.F = FRAMES[p.frame]; p.maxHp = p.F.hp; p.hp = p.maxHp; p.spd = P.cruise * p.F.spd;
     this.planes.push(p); return p;
   }
   spawn(p, first) {
@@ -121,7 +121,7 @@ export class World {
       if (nd > bd) { bd = nd; best = [x, y]; }
     }
     p.x = best[0]; p.y = best[1]; p.a = Math.atan2(this.size / 2 - p.y, this.size / 2 - p.x) + (this.R() - 0.5);
-    p.spd = P.cruise * p.F.spd; p.hp = p.maxHp; p.energy = 100; p.heat = 0; p.overheated = false; p.missiles = 0; p.flares = P.startFlares;
+    p.spd = P.cruise * p.F.spd; p.hp = p.maxHp; p.energy = 100; p.heat = 0; p.overheated = false; p.missiles = p.startMissiles || 0; p.flares = P.startFlares;
     p.alive = true; p.invuln = first ? 3 : P.invuln; p.streak = 0; p.trailPts = []; p.hitters.clear(); p.lockT = 0; p.lockOn = null; p.locked = false;
     p.ai.mode = 'roam'; p.ai.target = null; p.ai.next = this.t + 0.2;
     if (!this.teamed) { p.score = 0; p.kills = 0; }

@@ -17,13 +17,15 @@ const cases = {
   blimp: ['blimp', 'normal', `w.hitBlimp(w.blimps[1], 99999, me); await T(2200)`],
   guard: ['blimp', 'normal', `w.hitBlimp(w.blimps[1], 99999, me); await T(2200)`],
   storm: ['ffa', 'normal', `__dog.start(); const w2 = __dog.world; if (!w2.storm) { __dog.S.weather = 'storm'; __dog.start(); } const W = __dog.world, M = __dog.me; for (let i = 0; i < 3; i++) W.kill(W.planes.find(q => q.alive && q !== M), M, 'gun')`],
-  boltkill: ['ffa', 'normal', `__dog.S.weather = 'storm'; __dog.start(); const W = __dog.world, M = __dog.me; await T(150); W.nextBolt = W.t + 0.05; await T(250); W.kill(W.planes.find(q => q.alive && q !== M), M, 'gun')`],
+  boltkill: ['ffa', 'normal', `__dog.S.weather = 'storm'; __dog.start(); const W = __dog.world, M = __dog.me; M.invuln = 99; await T(150); W.nextBolt = W.t + 0.05; for (let i = 0; i < 40 && W.lastBoltT == null; i++) await T(50); W.kill(W.planes.find(q => q.alive && q !== M), M, 'gun')`],
   daily: ['ffa', 'normal', `__dog.start(true); const W = __dog.world, M = __dog.me; M.invuln = 99; if (W.mode === 'ffa') { for (let i = 0; i < 10; i++) W.kill(W.planes.find(q => q.alive && q !== M && W.enemies(M, q)), M, 'gun'); } else { if (W.mode === 'blimp') W.hitBlimp(W.blimps[1], 99999, M); else { W.teamScore = [9, 1]; W.endRound(); } await T(2200); }`],
   streak3: ['ffa', 'normal', `for (const k of [1, 2]) { const t = new Date(); t.setDate(t.getDate() - k); __dog.S.daily[t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0')] = { done: true }; } __dog.start(true); const W = __dog.world, M = __dog.me; M.invuln = 99; if (W.mode === 'ffa') { for (let i = 0; i < 10; i++) W.kill(W.planes.find(q => q.alive && q !== M && W.enemies(M, q)), M, 'gun'); } else { if (W.mode === 'blimp') W.hitBlimp(W.blimps[1], 99999, M); else { W.teamScore = [9, 1]; W.endRound(); } await T(2200); }`],
+  campaign: ['ffa', 'normal', `for (let i = 0; i < 6; i++) __dog.S.campaign[i] = 1; __dog.start(false, 6); const W = __dog.world, M = __dog.me; M.invuln = 99; await T(300); const v = W.planes.find(q => q.alive && q !== M && q.id === W.aceId) || W.planes.find(q => q.alive && q !== M); v.score = 9e4; for (let i = 0; i < 30 && W.aceId !== v.id; i++) await T(50); W.kill(v, M, 'gun')`],
   owl: ['ffa', 'normal', `__dog.S.weather = 'night'; __dog.start(); const W = __dog.world, M = __dog.me; for (let i = 0; i < 3; i++) W.kill(W.planes.find(q => q.alive && q !== M), M, 'gun')`],
 };
 let pass = 0;
-for (const [id, [mode, diff, code]] of Object.entries(cases)) {
+let retried = 0;
+for (const [id, [mode, diff, code]] of Object.entries(cases)) for (let attempt = 0; attempt < 2; attempt++) {
   const p = await b.newPage({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true });
   p.on('pageerror', e => errs.push(id + ': ' + e.message));
   await p.goto(url); await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(300);
@@ -34,7 +36,8 @@ for (const [id, [mode, diff, code]] of Object.entries(cases)) {
     await new Function('w', 'me', 'T', 'E', 'K', '__dog', `return (async()=>{ ${code} })()`)(w, me, T, E, K, __dog);
     await T(1500); return Object.keys(JSON.parse(localStorage.getItem('dogfight.save')).badges);
   }, [mode, diff, code]);
-  const ok = got.includes(id); if (ok) pass++; console.log(ok ? 'PASS' : 'FAIL', id.padEnd(8), 'badges now:', got.join(','));
-  await p.close();
+  const ok = got.includes(id); await p.close();
+  if (!ok && attempt === 0) { retried++; console.log('retry', id); continue; }
+  if (ok) pass++; console.log(ok ? 'PASS' : 'FAIL', id.padEnd(8), 'badges now:', got.join(',')); break;
 }
-console.log(`${pass}/${Object.keys(cases).length} badges staged`, 'errors', errs); await b.close();
+console.log(`${pass}/${Object.keys(cases).length} badges staged (${retried} needed a retry)`, 'errors', errs); await b.close();

@@ -1,10 +1,10 @@
 // Saves, achievements and unlocks. Storage key prefix "dogfight." so the game works under /play/dogfight/.
 const KEY = 'dogfight.save';
-export const DEFAULTS = { v: 1, name: '', mode: 'ffa', diff: 'normal', sky: 'busy', livery: 'classic', trail: 'classic', color: '#e4572e', frame: 'dart', muted: false, weather: 'clear', autofire: 'touch', haptics: true, hand: 'right', best: {}, badges: {}, daily: {}, stats: { kills: 0, deaths: 0, flights: 0, wins: 0, missiles: 0, time: 0, bestStreak: 0 }, seenHelp: false };
+export const DEFAULTS = { v: 1, name: '', mode: 'ffa', diff: 'normal', sky: 'busy', livery: 'classic', trail: 'classic', color: '#e4572e', frame: 'dart', muted: false, weather: 'clear', autofire: 'touch', haptics: true, hand: 'right', best: {}, badges: {}, daily: {}, campaign: {}, stats: { kills: 0, deaths: 0, flights: 0, wins: 0, missiles: 0, time: 0, bestStreak: 0 }, seenHelp: false };
 export function load() {
   let s = null; try { s = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { s = null; }
   const d = structuredClone(DEFAULTS); if (!s || typeof s !== 'object') return d;
-  const out = Object.assign(d, s); out.stats = Object.assign(structuredClone(DEFAULTS.stats), s.stats || {}); out.best = s.best || {}; out.badges = s.badges || {}; out.daily = s.daily || {};
+  const out = Object.assign(d, s); out.stats = Object.assign(structuredClone(DEFAULTS.stats), s.stats || {}); out.best = s.best || {}; out.badges = s.badges || {}; out.daily = s.daily || {}; out.campaign = s.campaign || {};
   return out;
 }
 export function save(s) { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* storage full or blocked */ } }
@@ -36,6 +36,7 @@ export const BADGES = [
   { id: 'daily', name: 'Daily Pilot', how: 'Complete a daily challenge', livery: 'medal' },
   { id: 'owl', name: 'Night Owl', how: '3 kills in one Night flight', livery: 'owl' },
   { id: 'streak3', name: 'Regular', how: 'Complete dailies 3 days in a row', trail: 'lantern' },
+  { id: 'campaign', name: 'Wings Earned', how: 'Finish all 7 campaign missions', livery: 'wings' },
 ];
 export function unlockedLiveries(s) { const u = new Set(['classic']); for (const b of BADGES) if (s.badges[b.id] && b.livery) u.add(b.livery); return u; }
 export function unlockedTrails(s) { const u = new Set(['classic']); for (const b of BADGES) if (s.badges[b.id] && b.trail) u.add(b.trail); return u; }
@@ -58,4 +59,15 @@ export function dailyStreak(daily, now = new Date()) {
   let n = 0; while (daily[todayKey(d)] && daily[todayKey(d)].done && n < 3660) { n++; d.setDate(d.getDate() - 1); }
   return n;
 }
+// Campaign: fixed missions, each unlocked by finishing the one before. Goals are met within one flight (or by winning the round).
+export const MISSIONS = [
+  { name: 'First Sortie', brief: 'Easy skies. Get the feel of the stick.', mode: 'ffa', diff: 'easy', sky: 'light', weather: 'clear', seed: 1101, goal: { kind: 'kills', n: 1, text: 'Shoot down a plane' } },
+  { name: 'Slipstream School', brief: 'Tuck into contrails to refill boost.', mode: 'ffa', diff: 'easy', sky: 'busy', weather: 'clear', seed: 1102, goal: { kind: 'draft', n: 8, text: 'Ride contrails for 8 s in one flight' } },
+  { name: 'Fox Two', brief: 'You start with 4 missiles. Keep a plane in your nose until it locks, then fire.', missiles: 4, mode: 'ffa', diff: 'easy', sky: 'busy', weather: 'clear', seed: 1103, goal: { kind: 'missile', n: 1, text: 'Score a missile kill' } },
+  { name: 'Weather Front', brief: 'Gusts shove everyone. Lean into the arrow.', mode: 'ffa', diff: 'normal', sky: 'busy', weather: 'storm', seed: 1104, goal: { kind: 'kills', n: 2, text: 'Shoot down 2 planes in one flight' } },
+  { name: 'Night Raid', brief: 'They run dark. Your guns give you away.', mode: 'ffa', diff: 'normal', sky: 'busy', weather: 'night', seed: 1105, goal: { kind: 'streak', n: 2, text: 'Get a 2-kill streak' } },
+  { name: 'Escort Duty', brief: 'Keep our blimp flying and pop theirs.', mode: 'blimp', diff: 'normal', sky: 'busy', weather: 'clear', seed: 1106, goal: { kind: 'win', n: 1, text: 'Win the blimp battle' } },
+  { name: 'Ace Hunt', brief: 'The most crowded sky. Find the ace and take them down.', mode: 'ffa', diff: 'normal', sky: 'swarm', weather: 'clear', seed: 1107, goal: { kind: 'acekill', n: 1, text: 'Shoot down the ace ★, or become it' } },
+];
+export function missionOpen(s, i) { return i === 0 || !!(s.campaign && s.campaign[i - 1]); }
 export function badgeFor(kind, id) { return BADGES.find(b => b[kind] === id); }
