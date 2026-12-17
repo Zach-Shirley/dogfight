@@ -28,7 +28,7 @@ export const P = {
   regenDelay: 5, regen: 4, invuln: 2, assistWindow: 6,
 };
 export const NAMES = ['Biscuit', 'Nimbus', 'Kestrel', 'Paper Tiger', 'Loopy', 'Zephyr', 'Gusty', 'Flapjack', 'Comet', 'Skylark', 'Dart', 'Origami', 'Crane', 'Pip', 'Ruckus', 'Mango', 'Pinwheel', 'Blink', 'Sprocket', 'Tumble', 'Wren', 'Nova', 'Halo', 'Breeze', 'Jinx', 'Kite', 'Fizz', 'Rook', 'Swoop', 'Bandit', 'Sundog', 'Pepper', 'Scout', 'Ziggy', 'Moth', 'Tango', 'Willow', 'Ember', 'Drift', 'Echo', 'Hornet', 'Taffy', 'Noodle', 'Gale', 'Sparrow', 'Pickle'];
-export const BOT_COLORS = ['#e4572e', '#2a9d8f', '#e9c46a', '#f4a261', '#7b6cd9', '#3d8bd9', '#d94f8a', '#58a55c', '#f7f1e3', '#ef8354'];
+export const BOT_COLORS = ['#c2b8a3', '#2a9d8f', '#e9c46a', '#f4a261', '#7b6cd9', '#3d8bd9', '#d94f8a', '#58a55c', '#f7f1e3', '#ef8354'];
 export const TEAM_COLORS = ['#3d8bd9', '#e4572e'];
 export const TEAM_NAMES = ['Skyblue', 'Sunset'];
 

@@ -2,7 +2,7 @@ import { planeSprite, shadowSprite, drawTrail, makeCanvas, INK, star, shade } fr
 import { TEAM_COLORS, P } from './sim.js';
 
 const GS = 0.3; // ground canvas scale
-const FIELDS = ['#cfdcab', '#e9cf83', '#f2b884', '#a9d6c6', '#dccbe9', '#bfd8a0', '#f0d9a8'];
+const FIELDS = ['#dfe5c2', '#efdca6', '#f3cfa8', '#cbe2d6', '#e5dbee', '#d6e3bd', '#f2e2bd'];
 
 export class Renderer {
   constructor(canvas, mini) {
@@ -29,7 +29,7 @@ export class Renderer {
       for (let k = 0; k < 3; k++) {
         c.fillStyle = FIELDS[(R() * FIELDS.length) | 0]; const fw = cell * (0.35 + R() * 0.5), fh = cell * (0.3 + R() * 0.5);
         rr(c, x + jx + R() * cell * 0.5, y + jy + R() * cell * 0.5, fw, fh, 10 * GS * 3); c.fill();
-        if (R() < 0.5) { c.strokeStyle = 'rgba(43,42,51,0.08)'; c.lineWidth = 2; for (let i = 1; i < 5; i++) { c.beginPath(); c.moveTo(x + jx, y + jy + fh * i / 5); c.lineTo(x + jx + fw, y + jy + fh * i / 5); c.stroke(); } }
+        if (R() < 0.3) { c.strokeStyle = 'rgba(43,42,51,0.05)'; c.lineWidth = 2; for (let i = 1; i < 5; i++) { c.beginPath(); c.moveTo(x + jx, y + jy + fh * i / 5); c.lineTo(x + jx + fw, y + jy + fh * i / 5); c.stroke(); } }
       }
     }
     // lakes and a river
@@ -85,7 +85,7 @@ export class Renderer {
     // blimps (below planes, they fly lower)
     for (const b of w.blimps) if (inView(b.x, b.y, 200)) this.drawBlimp(c, b, t, w);
     // shadows
-    const sh = shadowSprite(); const ss = 40;
+    const sh = shadowSprite(); const ss = 48;
     for (const p of w.planes) if (p.alive && inView(p.x, p.y, 80)) { c.save(); c.translate(p.x + 18, p.y + 26); c.rotate(p.a); c.drawImage(sh, -ss, -ss, ss * 2, ss * 2); c.restore(); }
     // contrails
     for (const p of w.planes) if (p.alive && inView(p.x, p.y, 300)) drawTrail(c, p, p.isPlayer ? p.trail : 'classic', t, p.isPlayer);
@@ -108,7 +108,7 @@ export class Renderer {
     // planes
     for (const p of w.planes) {
       if (!p.alive || !inView(p.x, p.y, 60)) continue;
-      const spr = planeSprite(p.livery, p.color), s = 40;
+      const spr = planeSprite(p.livery, p.color), s = 48;
       if (w.teamed) { c.strokeStyle = TEAM_COLORS[p.team]; c.globalAlpha = 0.65; c.lineWidth = 3; c.beginPath(); c.arc(p.x, p.y, 25, 0, 7); c.stroke(); c.globalAlpha = 1; }
       const blink = p.invuln > 0 && (t * 10 | 0) % 2 === 0;
       c.save(); c.translate(p.x, p.y); c.rotate(p.a); c.globalAlpha = blink ? 0.4 : 1;
@@ -133,13 +133,13 @@ export class Renderer {
     }
     c.globalAlpha = 1;
     // names, ace star, lock reticle (on top of clouds only when visible)
-    c.textAlign = 'center'; c.font = '600 12px "Trebuchet MS", system-ui, sans-serif';
+    c.textAlign = 'center'; const fs = Math.round(12 / Math.min(1, z)); c.font = `700 ${fs}px "Trebuchet MS", system-ui, sans-serif`;
     for (const p of w.planes) {
       if (!p.alive || !inView(p.x, p.y, 60)) continue;
       if (p.inCloud && p !== me) continue;
       if (p === me && p.inCloud) { c.strokeStyle = INK; c.lineWidth = 2; c.setLineDash([4, 4]); c.beginPath(); c.arc(p.x, p.y, 24, 0, 7); c.stroke(); c.setLineDash([]); }
       if (p !== me) {
-        c.fillStyle = w.teamed ? shade(TEAM_COLORS[p.team], -0.3) : INK; c.fillText(p.name, p.x, p.y - 30);
+        c.fillStyle = w.teamed ? shade(TEAM_COLORS[p.team], -0.3) : INK; c.fillText(p.name, p.x, p.y - 34);
         if (p.hp < P.hp) { c.fillStyle = 'rgba(43,42,51,0.25)'; c.fillRect(p.x - 16, p.y + 26, 32, 4); c.fillStyle = p.hp < 35 ? '#e4572e' : '#2a9d8f'; c.fillRect(p.x - 16, p.y + 26, 32 * p.hp / P.hp, 4); }
       }
       if (w.aceId === p.id) { star(c, p.x, p.y - (p === me ? 30 : 46), 9, INK); star(c, p.x, p.y - (p === me ? 30 : 46), 7, '#ffd166'); }
@@ -150,7 +150,7 @@ export class Renderer {
       for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + Math.PI / 4 + (me.locked ? 0 : t * 3); c.beginPath(); c.arc(q.x, q.y, r, a - 0.35, a + 0.35); c.stroke(); }
     }
     // incoming missile arrows on screen edge handled in HUD; floaters:
-    c.font = '800 16px "Trebuchet MS", system-ui, sans-serif';
+    c.font = `800 ${Math.round(16 / Math.min(1, z))}px "Trebuchet MS", system-ui, sans-serif`;
     for (const f of this.floaters) { c.globalAlpha = Math.min(1, f.t * 2); c.lineWidth = 4; c.strokeStyle = '#fbfaf5'; c.strokeText(f.text, f.x, f.y); c.fillStyle = f.col; c.fillText(f.text, f.x, f.y); }
     c.globalAlpha = 1;
     // screen-space: missile warning arrows

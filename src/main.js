@@ -60,7 +60,7 @@ function thumb(liv, col, trail) {
   const cv = document.createElement('canvas'); cv.width = 112; cv.height = 80; const c = cv.getContext('2d');
   c.fillStyle = '#f3e6c8'; c.fillRect(0, 0, 112, 80);
   if (trail) { const fake = { x: 80, y: 40, a: 0, trailPts: [] }; for (let i = 0; i < 18; i++) fake.trailPts.push({ x: 4 + i * 4, y: 40 + Math.sin(i * 0.5) * 6, t: i * 0.05, b: false }); drawTrail(c, fake, trail, 0.9, true); }
-  c.drawImage(planeSprite(liv, col), trail ? 64 : 24, 8, 64, 64); return cv;
+  c.drawImage(planeSprite(liv, col), trail ? 40 : 6, -10, 100, 100); return cv;
 }
 function buildHangar() {
   const L = unlockedLiveries(S), T = unlockedTrails(S);

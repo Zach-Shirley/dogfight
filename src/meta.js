@@ -1,6 +1,6 @@
 // Saves, achievements and unlocks. Storage key prefix "dogfight." so the game works under /play/dogfight/.
 const KEY = 'dogfight.save';
-export const DEFAULTS = { v: 1, name: '', mode: 'ffa', diff: 'normal', sky: 'busy', livery: 'classic', trail: 'classic', color: '#f7f1e3', muted: false, autofire: 'touch', best: {}, badges: {}, stats: { kills: 0, deaths: 0, flights: 0, wins: 0, missiles: 0, time: 0, bestStreak: 0 }, seenHelp: false };
+export const DEFAULTS = { v: 1, name: '', mode: 'ffa', diff: 'normal', sky: 'busy', livery: 'classic', trail: 'classic', color: '#e4572e', muted: false, autofire: 'touch', best: {}, badges: {}, stats: { kills: 0, deaths: 0, flights: 0, wins: 0, missiles: 0, time: 0, bestStreak: 0 }, seenHelp: false };
 export function load() {
   let s = null; try { s = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { s = null; }
   const d = structuredClone(DEFAULTS); if (!s || typeof s !== 'object') return d;

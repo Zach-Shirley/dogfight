@@ -41,7 +41,7 @@ button { font-family: var(--font); color: var(--ink); cursor: pointer; }
 #banner small { display: block; font-size: 15px; color: var(--ink); text-shadow: none; letter-spacing: 1px; }
 #warn { position: absolute; left: 50%; top: 22%; transform: translateX(-50%); background: var(--coral); color: var(--cream); font-weight: 900; padding: 4px 14px; border: 3px solid var(--ink); border-radius: 10px; animation: blink 0.3s steps(2) infinite; font-size: 18px; letter-spacing: 2px; }
 #edgeWarn, #respawn { position: absolute; left: 50%; top: 40%; transform: translateX(-50%); background: var(--cream); border: 2.5px solid var(--ink); border-radius: 10px; padding: 6px 14px; font-weight: 900; box-shadow: 3px 3px 0 var(--ink); white-space: nowrap; }
-#tip { position: absolute; left: 50%; bottom: 170px; transform: translateX(-50%); background: var(--cream); border: 2.5px solid var(--ink); border-radius: 12px; padding: 8px 14px; font-weight: 700; font-size: 14px; text-align: center; box-shadow: 3px 3px 0 var(--ink); width: min(92vw, 420px); }
+#tip { position: absolute; left: 50%; bottom: 250px; transform: translateX(-50%); background: var(--cream); border: 2.5px solid var(--ink); border-radius: 12px; padding: 8px 14px; font-weight: 700; font-size: 14px; text-align: center; box-shadow: 3px 3px 0 var(--ink); width: min(92vw, 420px); }
 #stick { position: absolute; width: 110px; height: 110px; margin: -55px 0 0 -55px; border-radius: 50%; border: 3px dashed rgba(43,42,51,0.5); background: rgba(251,250,245,0.25); }
 #knob { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%; background: var(--coral); border: 3px solid var(--ink); }
 #pads { position: absolute; right: max(12px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom)); display: grid; grid-template-columns: auto auto; grid-template-rows: auto auto; gap: 10px; align-items: end; justify-items: end; }
@@ -91,7 +91,7 @@ h3 { margin: 12px 0 6px; font-size: 15px; }
 .grid button.on { background: var(--mustard); }
 .grid button.locked { opacity: 0.5; }
 .grid button.locked small { font-size: 9px; font-weight: 700; }
-.grid.colors { grid-template-columns: repeat(8, 1fr); }
+.grid.colors { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
 .grid.colors button { height: 34px; padding: 0; border-radius: 50%; width: 34px; justify-self: center; }
 #hangarPreview { display: flex; justify-content: center; background: var(--paper); border: 2.5px solid var(--ink); border-radius: 14px; }
 #previewCv { width: 300px; height: 140px; max-width: 100%; }
