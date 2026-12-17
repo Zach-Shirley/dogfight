@@ -51,7 +51,7 @@ $('quit').onclick = () => { world = null; showMenu(); };
 $('resume').onclick = () => resume();
 $('pauseBtn').onclick = () => pause();
 const toggleMute = () => { S.muted = !S.muted; sfx.setMuted(S.muted); save(S); muteLabels(); };
-function muteLabels() { $('hapticBtn').textContent = 'Vibration: ' + (S.haptics ? 'on' : 'off'); $('handBtn').textContent = 'Buttons: ' + (S.hand === 'left' ? 'left' : 'right'); document.body.classList.toggle('lefty', S.hand === 'left'); $('muteBtn').textContent = S.muted ? '🔇' : '🔊'; $('muteBtn2').textContent = S.muted ? 'Sound: off' : 'Sound: on'; $('autofireBtn').textContent = 'Auto-guns: ' + ({ touch: 'touch', on: 'on', off: 'off' })[S.autofire]; }
+function muteLabels() { $('hapticBtn').textContent = 'Vibration: ' + (S.haptics ? 'on' : 'off'); $('handBtn').textContent = 'Buttons: ' + (S.hand === 'left' ? 'left' : 'right'); document.body.classList.toggle('lefty', S.hand === 'left'); $('muteBtn').textContent = S.muted ? '🔇' : '🔊'; $('muteBtn2').textContent = S.muted ? 'Sound: off' : 'Sound: on'; $('autofireBtn').textContent = 'Auto-guns: ' + ({ touch: 'touch screens', on: 'always', off: 'never' })[S.autofire]; }
 $('hapticBtn').onclick = () => { S.haptics = !S.haptics; save(S); muteLabels(); if (S.haptics) buzz(30, 'test'); };
 $('handBtn').onclick = () => { S.hand = S.hand === 'left' ? 'right' : 'left'; save(S); muteLabels(); };
 $('muteBtn').onclick = toggleMute; $('muteBtn2').onclick = toggleMute;
@@ -109,15 +109,15 @@ function start(daily) {
   $('teamBar').classList.toggle('hidden', !world.teamed); $('timer').classList.toggle('hidden', !world.teamed);
   state = 'play'; acc = 0; last = performance.now();
   if (D) showTip(`★ Daily challenge: <b>${D.goal.text}</b>`, 5000);
-  else if (!S.seenHelp) { showTip(isTouch ? 'Drag anywhere to steer. Guns fire on their own.<br>Fly in a contrail to refill BOOST.' : 'Point the mouse to steer, click to shoot.<br>Fly in a contrail to refill boost.', 7000); S.seenHelp = true; save(S); }
-  else if (world.night) showTip('Night! Enemies run dark. Firing or boosting lights you up<br>for everyone, so pick your moment.', 4500);
+  else if (!S.seenHelp) { showTip((isTouch ? 'Drag anywhere to steer. Guns fire on their own.' : 'Point the mouse to steer, click to shoot.') + '<br>Shoot planes down to climb the board. Contrails refill boost.', 7000); S.seenHelp = true; save(S); }
+  else if (world.night) showTip('Night! Enemies run dark. Firing or boosting lights you up for everyone, so pick your moment.', 4500);
   else if (world.storm) showTip('Storm! Gusts shove every plane, so lean into the arrow.<br>Lightning shows who is hiding in clouds.', 4500);
   else if (world.mode === 'blimp') showTip('Shoot the enemy blimp. Guard yours!', 3500);
   else if (world.mode === 'teams') showTip(`You fly for ${TEAM_NAMES[0]}. Most kills in ${MODES.teams.time / 60} minutes wins.`, 3500);
 }
 let tipTimer = 0;
 function showTip(html, ms) { const el = $('tip'); el.innerHTML = html; el.classList.remove('hidden'); clearTimeout(tipTimer); tipTimer = setTimeout(() => el.classList.add('hidden'), ms); }
-function pause() { if (state !== 'play') return; state = 'paused'; $('pause').classList.remove('hidden'); }
+function pause() { if (state !== 'play') return; state = 'paused'; $('tip').classList.add('hidden'); $('pause').classList.remove('hidden'); }
 function resume() { if (state !== 'paused') return; state = 'play'; $('pause').classList.add('hidden'); last = performance.now(); }
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 
@@ -137,7 +137,8 @@ function gameOver(kind) {
   save(S);
   $('overTitle').textContent = title; $('overSub').textContent = sub;
   const stat = (l, v) => `<div><b>${v}</b>${l}</div>`;
-  $('overStats').innerHTML = stat('Score', me.score.toLocaleString()) + stat('Kills', world.teamed ? me.kills : life.kills) + stat('Best streak', world.teamed ? me.bestStreak : life.bestStreak) + stat(kind === 'round' ? 'Peak rank' : 'Time aloft', kind === 'round' ? '#' + flight.peakRank : fmtT(alive)) + (kind !== 'round' ? stat('Peak rank', '#' + flight.peakRank) + stat(sc > prev ? 'New best!' : 'Best here', (Math.max(sc, prev)).toLocaleString()) : stat('Best here', Math.max(sc, prev).toLocaleString()));
+  const pk = flight.peakRank < 99 ? '#' + flight.peakRank : '—';
+  $('overStats').innerHTML = stat('Score', me.score.toLocaleString()) + stat('Kills', world.teamed ? me.kills : life.kills) + stat('Best streak', world.teamed ? me.bestStreak : life.bestStreak) + stat(kind === 'round' ? 'Peak rank' : 'Time aloft', kind === 'round' ? pk : fmtT(alive)) + (kind !== 'round' ? stat('Peak rank', pk) + stat(sc > prev ? 'New best!' : 'Best here', (Math.max(sc, prev)).toLocaleString()) : stat('Best here', Math.max(sc, prev).toLocaleString()));
   const dd = D && S.daily[D.key];
   $('overBadges').innerHTML = (D ? `<div>★ Daily: ${D.goal.text} — ${dd && dd.done ? 'done!' : 'not yet'}${dailyStreak(S.daily) ? ` · 🔥 ${dailyStreak(S.daily)}-day streak` : ''}</div>` : '') + ( flight.newBadges.length ? 'New: ' + flight.newBadges.map(b => '★ ' + b.name).join(' · ') + '<br><small>Equip unlocks in the Hangar</small>' : '');
   $('over').classList.remove('hidden');
@@ -296,8 +297,8 @@ function hud() {
   $('btnFlare').classList.toggle('dim', me.flares === 0 || me.flareCd > 0);
   const auto = S.autofire === 'on' || (S.autofire === 'touch' && isTouch); $('btnFire').textContent = auto ? 'GUNS·A' : 'GUNS';
   if (world.teamed) {
-    if (world.mode === 'blimp') $('teamBar').innerHTML = `<span style="color:${TEAM_COLORS[0]}">▬ ${pct(world.blimps[0])}%</span> &nbsp;blimps&nbsp; <span style="color:${TEAM_COLORS[1]}">${pct(world.blimps[1])}% ▬</span>`;
-    else $('teamBar').innerHTML = `<span style="color:${TEAM_COLORS[0]}">${TEAM_NAMES[0]} ${world.teamScore[0]}</span> – <span style="color:${TEAM_COLORS[1]}">${world.teamScore[1]} ${TEAM_NAMES[1]}</span>`;
+    if (world.mode === 'blimp') $('teamBar').innerHTML = `<span style="color:${TEAM_COLORS[0]}">▬ ${pct(world.blimps[0])}%</span> <span class="tn">&nbsp;blimps&nbsp;</span> <span style="color:${TEAM_COLORS[1]}">${pct(world.blimps[1])}% ▬</span>`;
+    else $('teamBar').innerHTML = `<span style="color:${TEAM_COLORS[0]}"><span class="tn">${TEAM_NAMES[0]} </span>${world.teamScore[0]}</span> – <span style="color:${TEAM_COLORS[1]}">${world.teamScore[1]}<span class="tn"> ${TEAM_NAMES[1]}</span></span>`;
     $('timer').textContent = fmtT(world.timeLeft);
   }
   if (!me.alive && world.teamed && !world.over) { $('respawn').textContent = (flight.killer ? `Shot down by ${flight.killer.name} · ` : '') + `back in ${Math.ceil(me.respawnT)}…`; $('respawn').classList.remove('hidden'); } else if (world.teamed || me.alive) $('respawn').classList.add('hidden');

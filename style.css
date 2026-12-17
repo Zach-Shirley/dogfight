@@ -133,6 +133,7 @@ body.lefty #feed { left: auto; right: 10px; align-items: flex-end; }
   #board { font-size: 11px; min-width: 112px; padding: 4px 6px; }
   #banner { font-size: 26px; }
   #feed { bottom: 190px; font-size: 11px; max-width: 60vw; }
+  #teamBar { font-size: 12px; padding: 2px 8px; } #teamBar .tn { display: none; }
   #topC { top: calc(max(10px, env(safe-area-inset-top)) + 2px); }
 }
 @media (max-height: 500px) { #feed { bottom: 120px; } #tip { bottom: 120px; } }

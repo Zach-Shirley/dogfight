@@ -204,15 +204,16 @@ export class Renderer {
     this.nightMasks = this.nightMasks || new Map(); let m = this.nightMasks.get(px);
     if (!m) { if (this.nightMasks.size > 4) this.nightMasks.clear(); m = makeCanvas(px, px); const g2 = m.getContext('2d'), g = g2.createRadialGradient(px / 2, px / 2, px / 2 * 0.3, px / 2, px / 2, px / 2);
       g.addColorStop(0, 'rgba(16,20,50,0.32)'); g.addColorStop(0.55, 'rgba(14,17,44,0.55)'); g.addColorStop(0.85, 'rgba(11,13,36,0.8)'); g.addColorStop(1, 'rgba(10,12,34,0.88)'); g2.fillStyle = g; g2.fillRect(0, 0, px, px); this.nightMasks.set(px, m); }
-    const x0 = this.cam.x - this.w / 2 / z - 20, y0 = this.cam.y - this.h / 2 / z - 20, x1 = this.cam.x + this.w / 2 / z + 20, y1 = this.cam.y + this.h / 2 / z + 20;
-    { const tr = c.getTransform(); const sx = Math.round(tr.a * cx + tr.e - px / 2), sy = Math.round(tr.d * cy + tr.f - px / 2); c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(m, sx, sy); c.restore(); }
-    const E = px / (2 * z * this.dpr) - 0.5 / z;
-    c.fillStyle = 'rgba(10,12,34,0.88)';
-    if (cy - E > y0) c.fillRect(x0, y0, x1 - x0, cy - E - y0);
-    if (cy + E < y1) c.fillRect(x0, cy + E, x1 - x0, y1 - cy - E);
-    const ya = Math.max(y0, cy - E), yb = Math.min(y1, cy + E);
-    if (cx - E > x0) c.fillRect(x0, ya, cx - E - x0, yb - ya);
-    if (cx + E < x1) c.fillRect(cx + E, ya, x1 - cx - E, yb - ya);
+    { // whole dark layer in device pixels on integer edges, so the mask and the fill meet without seams
+      const tr = c.getTransform(), sx = Math.round(tr.a * cx + tr.e - px / 2), sy = Math.round(tr.d * cy + tr.f - px / 2), CW = this.cv.width, CH = this.cv.height;
+      c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(m, sx, sy); c.fillStyle = 'rgba(10,12,34,0.88)';
+      if (sy > 0) c.fillRect(0, 0, CW, sy);
+      if (sy + px < CH) c.fillRect(0, sy + px, CW, CH - sy - px);
+      const ya = Math.max(0, sy), yb = Math.min(CH, sy + px);
+      if (yb > ya) { if (sx > 0) c.fillRect(0, ya, sx, yb - ya); if (sx + px < CW) c.fillRect(sx + px, ya, CW - sx - px, yb - ya); }
+      c.restore();
+    }
+    c.strokeStyle = 'rgba(255,138,107,0.85)'; c.lineWidth = 5; c.setLineDash([30, 20]); c.strokeRect(0, 0, w.size, w.size); c.setLineDash([]); // arena edge stays visible at night
     for (const L of this.lights) if (inView(L.x, L.y, 10)) { c.fillStyle = (L.ph * 10 | 0) % 3 ? '#ffd88a' : '#fff1c4'; c.globalAlpha = 0.55 + 0.25 * Math.sin(t * 1.3 + L.ph); c.beginPath(); c.arc(L.x, L.y, L.r, 0, 7); c.fill(); }
     c.globalAlpha = 1;
     for (const k of w.pickups) if (k.live && inView(k.x, k.y, 40)) { const col = { missile: '#ff8a6b', flare: '#ffe08a', repair: '#6fe0cf', star: '#b7a8ff' }[k.kind]; c.globalAlpha = 0.5 + 0.3 * Math.sin(t * 4 + k.id); c.strokeStyle = col; c.lineWidth = 3; c.beginPath(); c.arc(k.x, k.y, 18, 0, 7); c.stroke(); }
@@ -275,6 +276,7 @@ export class Renderer {
       if (w.aceId === p.id) { c.strokeStyle = '#e9b949'; c.lineWidth = this.dpr; c.beginPath(); c.arc(p.x * k, p.y * k, r * 2.6, 0, 7); c.stroke(); }
     }
     if (me && me.alive) { c.save(); c.translate(me.x * k, me.y * k); c.rotate(me.a); c.fillStyle = '#e4572e'; c.strokeStyle = INK; c.lineWidth = this.dpr; c.beginPath(); c.moveTo(6 * this.dpr, 0); c.lineTo(-4 * this.dpr, -4 * this.dpr); c.lineTo(-4 * this.dpr, 4 * this.dpr); c.closePath(); c.fill(); c.stroke(); c.restore(); }
+    if (w.night) { c.fillStyle = 'rgba(255,241,196,0.85)'; c.font = `700 ${9 * this.dpr}px "Trebuchet MS", sans-serif`; c.textAlign = 'center'; c.fillText('lit guns only', s / 2, s - 5 * this.dpr); }
     c.strokeStyle = INK; c.lineWidth = this.dpr * 1.5; c.strokeRect(0, 0, s, s);
   }
 }
