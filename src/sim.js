@@ -15,14 +15,14 @@ export const SKIES = {
   swarm: { name: 'Swarm', bots: 40, size: 5800 },
 };
 export const SKILL = [
-  { name: 'Rookie', spread: 0.2, react: 0.5, aimErr: 0.3, lead: 0.3, cone: 0.2, fireRange: 600, flare: 0.22, sight: 850, breakHp: 0.2, boostChase: 0.2, missileRate: 0.3, heatCap: 1.0, jink: 0.25, evade: 0.35 },
+  { name: 'Rookie', spread: 0.3, react: 0.62, aimErr: 0.35, lead: 0.15, cone: 0.24, fireRange: 760, flare: 0.15, sight: 720, breakHp: 0.15, boostChase: 0.15, missileRate: 0.25, heatCap: 1.01, jink: 0.1, evade: 0.25 },
   { name: 'Veteran', spread: 0.08, react: 0.26, aimErr: 0.1, lead: 0.8, cone: 0.13, fireRange: 690, flare: 0.6, sight: 1050, breakHp: 0.28, boostChase: 0.6, missileRate: 0.7, heatCap: 0.86, jink: 0.6, evade: 0.7 },
-  { name: 'Ace', spread: 0.03, react: 0.13, aimErr: 0.022, lead: 1, cone: 0.09, fireRange: 760, flare: 0.9, sight: 1250, breakHp: 0.34, boostChase: 1, missileRate: 1, heatCap: 0.78, jink: 0.9, evade: 0.95 },
+  { name: 'Ace', spread: 0.02, react: 0.1, aimErr: 0.015, lead: 1, cone: 0.08, fireRange: 760, flare: 0.92, sight: 1300, breakHp: 0.18, boostChase: 1, missileRate: 1, heatCap: 0.78, jink: 0.9, evade: 0.95 },
 ];
 export const P = {
   cruise: 300, boost: 430, slow: 205, accel: 230, turn: 2.7, hp: 100,
   energyDrain: 30, energyRegen: 11, draftRegen: 36, draftSpeed: 70,
-  bulletSpd: 780, bulletLife: 0.8, bulletDmg: 5, fireInt: 0.1, heatShot: 0.06, heatCool: 0.5, heatResume: 0.3,
+  bulletSpd: 780, bulletLife: 0.8, bulletDmg: 3.5, fireInt: 0.1, heatShot: 0.06, heatCool: 0.5, heatResume: 0.3,
   missileSpd: 660, missileTurn: 2.45, missileLife: 4.6, missileDmg: 62, lockRange: 780, lockCone: 0.42, lockTime: 0.65,
   flareCd: 1.4, flareLife: 1.7, radius: 15, maxMissiles: 4, maxFlares: 5, startFlares: 3,
   regenDelay: 5, regen: 4, invuln: 2, assistWindow: 6,
@@ -41,7 +41,7 @@ export class World {
   constructor(opts = {}) {
     this.mode = opts.mode || 'ffa'; this.diff = opts.diff || 'normal'; this.sky = opts.sky || 'busy';
     this.R = rng(opts.seed ?? (Math.random() * 1e9) | 0);
-    const sky = SKIES[this.sky]; this.size = sky.size; this.t = 0; this.stepN = 0; this.nextId = 1;
+    const sky = SKIES[this.sky]; this.size = opts.size || sky.size; this.t = 0; this.stepN = 0; this.nextId = 1;
     this.planes = []; this.bullets = []; this.missiles = []; this.flares = []; this.pickups = []; this.clouds = []; this.blimps = []; this.events = [];
     this.teamScore = [0, 0]; this.aceId = 0; this.over = false; this.winner = -1;
     this.timeLeft = MODES[this.mode].time || 0;
@@ -223,6 +223,11 @@ export class World {
       }
       p.drafting = d;
     }
+    // soft separation: planes can't sit inside each other
+    const n = this.planes.length;
+    for (let i = 0; i < n; i++) { const a = this.planes[i]; if (!a.alive) continue;
+      for (let j = i + 1; j < n; j++) { const b = this.planes[j]; if (!b.alive) continue; const dx = b.x - a.x, dy = b.y - a.y, dd = dx * dx + dy * dy;
+        if (dd < 26 * 26 && dd > 0.01) { const d = Math.sqrt(dd), push = (26 - d) / 2; a.x -= dx / d * push; a.y -= dy / d * push; b.x += dx / d * push; b.y += dy / d * push; } } }
   }
   updateAce() {
     let best = null; for (const p of this.planes) if (p.alive && p.score > 0 && (!best || p.score > best.score)) best = p;
@@ -233,7 +238,7 @@ export class World {
     target.hp -= dmg; target.lastDmgT = this.t; if (src) target.hitters.set(src.id, this.t);
     this.emit({ type: 'hit', p: target, src, dmg, kind });
     if (!target.isPlayer && kind === 'gun' && target.ai.mode !== 'jink' && target.ai.mode !== 'evade') {
-      const sk = SKILL[target.skill]; if (this.R() < sk.jink * 0.25) { target.ai.mode = 'jink'; target.ai.jinkT = 0.3 + this.R() * 0.4; target.ai.next = this.t + 0.5 + sk.react; }
+      const sk = SKILL[target.skill]; if (src && target.energy > 25 && this.t > (target.ai.breakCd || 0) && this.R() < sk.jink * 0.25) { target.ai.breakCd = this.t + 3; target.energy -= 25; target.ai.mode = 'jink'; target.ai.threat = src; target.ai.jinkT = 0.4 + this.R() * 0.4; target.ai.next = this.t + 0.5 + sk.react; }
     }
     if (target.hp <= 0) this.kill(target, src, kind);
   }
@@ -358,12 +363,18 @@ export class World {
     if (ai.mode === 'evade' && inc) {
       const away = Math.atan2(p.y - inc.y, p.x - inc.x); c.heading = away + ai.jinkDir * 1.45; c.boost = incD > 260; c.brake = incD <= 260;
     } else if (ai.mode === 'jink') {
-      ai.jinkT -= dt; if (ai.jinkT <= 0) { ai.jinkDir *= -1; ai.jinkT = 0.35 + this.R() * 0.5; }
-      c.turn = ai.jinkDir; c.boost = p.energy > 15;
+      // break turn: brake hard toward the attacker so it overshoots
+      ai.jinkT -= dt; const th = ai.threat;
+      if (th && th.alive) { c.turn = Math.sign(angDiff(Math.atan2(th.y - p.y, th.x - p.x), p.a)) || 1; c.brake = true; }
+      else c.turn = ai.jinkDir;
+      if (ai.jinkT <= 0) { ai.mode = 'roam'; ai.next = this.t; }
     } else if (ai.mode === 'break') {
       const th = ai.threat; const tgt = ai.wp;
       if (tgt) c.heading = Math.atan2(tgt.y - p.y, tgt.x - p.x); else if (th) c.heading = Math.atan2(p.y - th.y, p.x - th.x);
       c.boost = p.energy > 30 && !!th && Math.hypot(th.x - p.x, th.y - p.y) < 600;
+    } else if (ai.mode === 'extend') {
+      ai.extT -= dt; c.heading = ai.extA; c.boost = p.energy > 5;
+      if (ai.extT <= 0) { ai.mode = 'chase'; ai.circleT = 0; }
     } else if (ai.mode === 'chase' && ai.target) {
       const t = ai.target, isB = !!t.maxHp && t.orbit !== undefined;
       if (isB ? !t.alive : !t.alive) { ai.mode = 'roam'; ai.target = null; }
@@ -377,7 +388,13 @@ export class World {
         const range = isB ? 650 : sk.fireRange, cone = isB ? 0.25 : sk.cone + 9 / Math.max(d, 60);
         c.fire = d < range && off < cone && p.heat < sk.heatCap && !p.overheated;
         c.boost = ai.boost && d > 480 && p.energy > 30;
-        c.brake = !isB && p.skill > 0 && (p.skill === 2 ? d < 420 && off > 0.45 : d < 240 && off > 0.9); // tighten the turn when overshooting
+        // stuck circling? good pilots extend out and come back nose-on
+        if (!isB && d < 500 && off > 0.7) ai.circleT = (ai.circleT || 0) + dt; else ai.circleT = Math.max(0, (ai.circleT || 0) - dt * 2);
+        const lim = [99, 5, 8][p.skill];
+        if (ai.circleT > lim && p.energy > 30) { ai.mode = 'extend'; ai.extA = p.a; ai.extT = 1.3 + this.R() * 0.6; ai.circleT = 0; }
+        c.brake = !isB && p.skill > 0 && (p.skill === 2 ? d < 300 && off > 0.7 : d < 240 && off > 0.9);
+        // throttle discipline: hang back at gun range instead of overrunning the target
+        if (!isB && p.skill > 0 && off < 0.6 && d < (p.skill === 2 ? 190 : 140)) { c.brake = true; c.boost = false; } // tighten the turn when overshooting
         if (p.locked && ai.missileOk && p.lockOn === t) { c.missile = true; ai.missileOk = false; }
       }
     } else {
@@ -389,6 +406,7 @@ export class World {
   decide(p, sk, inc, incD) {
     const ai = p.ai; ai.next = this.t + sk.react * (0.7 + this.R() * 0.6);
     ai.err = (this.R() - 0.5) * 2 * sk.aimErr;
+    if ((ai.mode === 'extend' && ai.extT > 0) || (ai.mode === 'jink' && ai.jinkT > 0)) { if (!inc || incD > 700) return; }
     if (inc && incD < 700 && this.R() < sk.evade) { ai.mode = 'evade'; if (this.R() < 0.5) ai.jinkDir *= -1; return; }
     // someone on my tail?
     let tail = null;
@@ -397,7 +415,7 @@ export class World {
       const behind = Math.abs(angDiff(Math.atan2(-dy, -dx), p.a)) > 2.1, pointing = Math.abs(angDiff(Math.atan2(dy, dx), q.a)) < 0.35;
       if (behind && pointing) { tail = q; break; }
     }
-    if (tail && this.R() < sk.jink * (p.hp < P.hp * 0.95 ? 1 : 0.5)) { ai.mode = 'jink'; ai.jinkT = 0.4 + this.R() * 0.6; return; }
+    if (tail && p.energy > 25 && this.t > (ai.breakCd || 0) && this.R() < sk.jink * (p.hp < P.hp * 0.95 ? 1 : 0.5)) { ai.breakCd = this.t + 3; p.energy -= 25; ai.mode = 'jink'; ai.threat = tail; ai.jinkT = 0.5 + this.R() * 0.5; return; }
     // break off when hurt
     if (p.hp < P.hp * sk.breakHp) {
       ai.mode = 'break'; ai.threat = this.nearestEnemy(p, 900); ai.wp = null;
