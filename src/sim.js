@@ -21,6 +21,7 @@ export const SKILL = [
   // 3: fixed yardstick pilot for tools/probe.mjs only (never spawned in games)
   { name: 'Probe', spread: 0.08, react: 0.26, aimErr: 0.1, lead: 0.8, cone: 0.13, fireRange: 690, flare: 0.6, sight: 1050, breakHp: 0.28, boostChase: 0.6, missileRate: 0.7, heatCap: 0.86, jink: 0.6, evade: 0.7 },
 ];
+export const WEATHER = { clear: { name: 'Clear', sub: 'calm skies' }, storm: { name: 'Storm', sub: 'gusts + lightning' } };
 export const P = {
   cruise: 300, boost: 430, slow: 205, accel: 230, turn: 2.7, hp: 100,
   energyDrain: 30, energyRegen: 11, draftRegen: 36, draftSpeed: 70,
@@ -41,6 +42,8 @@ export const turnRate = spd => P.turn * Math.pow(P.cruise / spd, 0.85);
 
 export class World {
   constructor(opts = {}) {
+    this.weather = opts.weather === 'storm' ? 'storm' : 'clear'; this.storm = this.weather === 'storm';
+    this.gust = { a: 0, s: 0, phase: 'calm', t: 0, warn: 0 }; this.flash = 0; this.nextBolt = 0;
     this.mode = opts.mode || 'ffa'; this.diff = opts.diff || 'normal'; this.sky = opts.sky || 'busy';
     this.R = rng(opts.seed ?? (Math.random() * 1e9) | 0);
     const sky = SKIES[this.sky]; this.size = opts.size || sky.size; this.t = 0; this.stepN = 0; this.nextId = 1;
@@ -65,7 +68,7 @@ export class World {
     this.assignRoles();
   }
   makeClouds() {
-    const n = Math.round(this.size * this.size / 700000);
+    const n = Math.round(this.size * this.size / (this.storm ? 450000 : 700000));
     for (let i = 0; i < n; i++) {
       const c = { x: this.R() * this.size, y: this.R() * this.size, puffs: [], r: 0, seed: (this.R() * 1e9) | 0 };
       const k = 4 + ((this.R() * 5) | 0), w = 80 + this.R() * 160;
@@ -127,13 +130,16 @@ export class World {
   step(dt) {
     if (this.over) return;
     this.t += dt; this.stepN++;
-    const wvx = Math.cos(this.wind.a) * this.wind.s, wvy = Math.sin(this.wind.a) * this.wind.s;
+    if (this.storm) this.stepStorm(dt);
+    const gx = Math.cos(this.gust.a) * this.gust.s, gy = Math.sin(this.gust.a) * this.gust.s;
+    const wvx = Math.cos(this.wind.a) * this.wind.s + gx * 0.35, wvy = Math.sin(this.wind.a) * this.wind.s + gy * 0.35;
     for (const c of this.clouds) { c.x += wvx * dt; c.y += wvy * dt; if (c.x < -300) c.x += this.size + 600; if (c.x > this.size + 300) c.x -= this.size + 600; if (c.y < -300) c.y += this.size + 600; if (c.y > this.size + 300) c.y -= this.size + 600; }
     for (const b of this.blimps) this.stepBlimp(b, dt);
     for (const p of this.planes) {
       if (!p.alive) { if (p.respawnT > 0) { p.respawnT -= dt; if (p.respawnT <= 0) this.spawn(p); } continue; }
       if (!p.isPlayer) this.think(p, dt);
       this.fly(p, dt);
+      if (this.gust.s > 0) { p.x += gx * dt; p.y += gy * dt; }
     }
     if (this.stepN % 3 === 0) this.checkDrafts();
     if (this.stepN % 6 === 0) { for (const p of this.planes) if (p.alive) p.inCloud = this.inCloud(p.x, p.y); this.updateAce(); }
@@ -271,7 +277,7 @@ export class World {
   stepBullets(dt) {
     const out = [];
     for (const b of this.bullets) {
-      b.x += b.vx * dt; b.y += b.vy * dt; b.life -= dt; if (b.life <= 0) continue;
+      b.x += b.vx * dt; b.y += b.vy * dt; b.life -= dt; if (this.gust.s > 0) { b.x += Math.cos(this.gust.a) * this.gust.s * 0.5 * dt; b.y += Math.sin(this.gust.a) * this.gust.s * 0.5 * dt; } if (b.life <= 0) continue;
       let hit = false;
       for (const q of this.planes) {
         if (!q.alive || q === b.owner) continue; if (this.teamed ? q.team === b.team : false) continue;
@@ -338,6 +344,16 @@ export class World {
     if (!best) { b.fireCd = 0.3; return; }
     b.fireCd = 0.32; const sp = 620, tt = bd / sp, ax = best.x + best.vx * tt * 0.8, ay = best.y + best.vy * tt * 0.8, a = Math.atan2(ay - b.y, ax - b.x) + (this.R() - 0.5) * 0.18;
     this.bullets.push({ x: b.x, y: b.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 1.0, owner: null, team: b.team, dmg: 5, turret: true });
+  }
+  // Storm: a gust is announced, ramps up, blows for a few seconds and dies; lightning flashes reveal cloud-hidden planes.
+  stepStorm(dt) {
+    const g = this.gust; g.t -= dt;
+    if (g.phase === 'calm' && g.t <= 0) { g.phase = 'warn'; g.t = 1.6; g.a = this.R() * Math.PI * 2; this.emit({ type: 'gustWarn', a: g.a }); }
+    else if (g.phase === 'warn' && g.t <= 0) { g.phase = 'blow'; g.t = 2.5 + this.R() * 2; g.peak = 120 + this.R() * 70; }
+    else if (g.phase === 'blow') { const k = Math.min(1, g.t / 0.8); g.s += ((g.peak * k) - g.s) * Math.min(1, dt * 4); if (g.t <= 0) { g.phase = 'calm'; g.t = 7 + this.R() * 7; } }
+    else if (g.phase === 'calm') g.s = Math.max(0, g.s - dt * 160);
+    this.flash = Math.max(0, this.flash - dt);
+    if (this.t >= this.nextBolt) { if (this.nextBolt > 0) { this.flash = 0.45; this.emit({ type: 'lightning' }); } this.nextBolt = this.t + 9 + this.R() * 9; }
   }
   endRound(winner) {
     if (this.over || this.mode === 'ffa') return;
@@ -431,7 +447,7 @@ export class World {
     for (const q of this.planes) {
       if (!q.alive || !this.enemies(p, q)) continue;
       const dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy);
-      if (d > sk.sight || (q.inCloud && d > 200)) continue;
+      if (d > sk.sight || (q.inCloud && d > 200 && !this.flash)) continue;
       const off = Math.abs(angDiff(Math.atan2(dy, dx), p.a)), facing = Math.abs(angDiff(Math.atan2(-dy, -dx), q.a)) < 0.5;
       let sc = d + off * 260 + (facing ? [0, 150, 150, 150][p.skill] : 0) - (this.aceId === q.id ? 220 : 0) - (q.hp < 40 ? 160 : 0) + (q.invuln > 0 ? 600 : 0) - (q === ai.target ? 180 : 0) - (q.isPlayer ? [0, 20, 50, 20][p.skill] : 0);
       if (p.skill === 2) { // aces third-party: prefer pilots busy with someone else, avoid crowds

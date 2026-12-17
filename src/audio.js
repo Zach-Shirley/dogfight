@@ -30,5 +30,7 @@ export class Sfx {
   pickup() { if (this.ok('pickup', 0.05)) { this.tone(660, 990, 0.08, 'triangle', 0.1); setTimeout(() => this.ctx && this.tone(990, 1320, 0.1, 'triangle', 0.1), 70); } }
   streak(n) { if (!this.ok('streak', 0.2)) return; [523, 659, 784, 1047].slice(0, Math.min(4, n)).forEach((f, i) => setTimeout(() => this.ctx && this.tone(f, f, 0.12, 'square', 0.07), i * 80)); }
   overheat() { if (this.ok('oh', 0.5)) this.hiss(0.5, 6000, 0.12, 0.5); }
+  gust() { if (this.ok('gust', 1)) this.hiss(1.4, 400, 0.18, 0.4); }
+  thunder() { if (this.ok('thunder', 2)) { this.hiss(1.6, 120, 0.5, 0.5); this.tone(70, 30, 1.2, 'sine', 0.25); } }
   badge() { if (!this.ok('badge', 0.3)) return; [784, 988, 1175, 1568].forEach((f, i) => setTimeout(() => this.ctx && this.tone(f, f, 0.15, 'triangle', 0.09), i * 90)); }
 }

@@ -1,4 +1,4 @@
-import { World, MODES, DIFFS, SKIES, P, TEAM_COLORS, TEAM_NAMES, angDiff } from './sim.js';
+import { World, MODES, DIFFS, SKIES, WEATHER, P, TEAM_COLORS, TEAM_NAMES, angDiff } from './sim.js';
 import { Renderer } from './render.js';
 import { Sfx } from './audio.js';
 import { load, save, BADGES, unlockedLiveries, unlockedTrails, badgeFor } from './meta.js';
@@ -25,7 +25,7 @@ function chips(el, obj, key, sub) {
     el.appendChild(b);
   }
 }
-const bestKey = () => `${S.mode}:${S.diff}:${S.sky}`;
+const bestKey = () => `${S.mode}:${S.diff}:${S.sky}` + (S.weather === 'storm' ? ':storm' : '');
 function bestLine() {
   const b = S.best[bestKey()]; const n = Object.keys(S.badges).length;
   $('bestLine').textContent = b ? `Best here: ${b.toLocaleString()}` : `${S.stats.kills} kills over ${S.stats.flights} flights`;
@@ -37,6 +37,7 @@ function showMenu() {
   chips($('modes'), MODES, 'mode', v => v.time ? `${v.time / 60} min rounds` : 'endless');
   chips($('diffs'), DIFFS, 'diff', (v, id) => ({ easy: 'mostly rookies', normal: 'mixed', hard: 'many aces' })[id]);
   chips($('skies'), SKIES, 'sky', v => `${v.bots} pilots`);
+  chips($('weathers'), WEATHER, 'weather', v => v.sub);
   bestLine();
   if (!world) { world = new World({ mode: 'ffa', diff: 'normal', sky: 'light', noPlayer: true }); R.setWorld(world); me = null; R.follow(world.planes[0], 0, true); }
 }
@@ -96,7 +97,7 @@ function toast(t, sub) { const el = $('toast'); el.innerHTML = t + (sub ? `<smal
 // ---------- game flow ----------
 function start() {
   sfx.init();
-  world = new World({ mode: S.mode, diff: S.diff, sky: S.sky, name: S.name || 'You', livery: S.livery, trail: S.trail, color: S.color });
+  world = new World({ mode: S.mode, diff: S.diff, sky: S.sky, weather: S.weather, name: S.name || 'You', livery: S.livery, trail: S.trail, color: S.color });
   me = world.player; R.setWorld(world); R.follow(me, 0, true);
   flight = { peakRank: 99, newBadges: [], start: performance.now(), killedBy: null, deadAt: 0 };
   S.stats.flights++; save(S);
@@ -105,6 +106,7 @@ function start() {
   $('teamBar').classList.toggle('hidden', !world.teamed); $('timer').classList.toggle('hidden', !world.teamed);
   state = 'play'; acc = 0; last = performance.now();
   if (!S.seenHelp) { showTip(isTouch ? 'Drag anywhere to steer. Guns fire on their own.<br>Fly in a contrail to refill BOOST.' : 'Point the mouse to steer, click to shoot.<br>Fly in a contrail to refill boost.', 7000); S.seenHelp = true; save(S); }
+  else if (world.storm) showTip('Storm! Gusts shove every plane, so lean into the arrow.<br>Lightning shows who is hiding in clouds.', 4500);
   else if (world.mode === 'blimp') showTip('Shoot the enemy blimp. Guard yours!', 3500);
   else if (world.mode === 'teams') showTip(`You fly for ${TEAM_NAMES[0]}. Most kills in ${MODES.teams.time / 60} minutes wins.`, 3500);
 }
@@ -257,6 +259,8 @@ function handleEvents() {
       case 'overheat': if (e.p === me) sfx.overheat(); break;
       case 'playerDead': flight.deadAt = performance.now(); if (flight.killer) { $('respawn').textContent = `Shot down by ${flight.killer.name}`; $('respawn').classList.remove('hidden'); } break;
       case 'blimpDown': banner(e.b.team === me.team ? 'OUR BLIMP IS DOWN' : 'ENEMY BLIMP DOWN!'); break;
+      case 'gustWarn': { const el = $('gust'); el.querySelector('i').style.transform = `rotate(${e.a}rad)`; el.classList.remove('hidden'); clearTimeout(el._t); el._t = setTimeout(() => el.classList.add('hidden'), 3200); sfx.gust(); break; }
+      case 'lightning': sfx.thunder(); buzz(25, 'bolt'); break;
       case 'roundEnd': flight.roundEndAt = performance.now(); break;
     }
   }

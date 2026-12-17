@@ -131,14 +131,14 @@ export class Renderer {
     for (const cl of w.clouds) {
       if (!inView(cl.x, cl.y, cl.r + 20)) continue; const im = this.cloudImg(cl);
       const near = me && me.alive && Math.hypot(me.x - cl.x, me.y - cl.y) < cl.r + 10 && me.inCloud;
-      c.globalAlpha = near ? 0.4 : 0.86; c.drawImage(im, cl.x - im.size / 2, cl.y - im.size / 2, im.size, im.size);
+      c.globalAlpha = near ? 0.4 : w.flash ? 0.55 : 0.86; c.drawImage(im, cl.x - im.size / 2, cl.y - im.size / 2, im.size, im.size);
     }
     c.globalAlpha = 1;
     // names, ace star, lock reticle (on top of clouds only when visible)
     c.textAlign = 'center'; const fs = Math.round(12 / Math.min(1, z)); c.font = `700 ${fs}px "Trebuchet MS", system-ui, sans-serif`;
     for (const p of w.planes) {
       if (!p.alive || !inView(p.x, p.y, 60)) continue;
-      if (p.inCloud && p !== me) continue;
+      if (p.inCloud && p !== me && !w.flash) continue;
       if (p === me && p.inCloud) { c.strokeStyle = INK; c.lineWidth = 2; c.setLineDash([4, 4]); c.beginPath(); c.arc(p.x, p.y, 24, 0, 7); c.stroke(); c.setLineDash([]); }
       if (p !== me) {
         c.fillStyle = w.teamed ? shade(TEAM_COLORS[p.team], -0.3) : INK; c.fillText(p.name, p.x, p.y - 34);
@@ -177,6 +177,14 @@ export class Renderer {
       if (ax > 0 && ax < W && ay > 0 && ay < H) continue;
       const a = Math.atan2(ay - H / 2, ax - W / 2), ex = W / 2 + Math.cos(a) * (W / 2 - 30), ey = H / 2 + Math.sin(a) * (H / 2 - 30);
       c.save(); c.translate(Math.max(24, Math.min(W - 24, ex)), Math.max(24, Math.min(H - 24, ey))); c.rotate(a); c.fillStyle = '#e4572e'; c.beginPath(); c.moveTo(14, 0); c.lineTo(-8, -10); c.lineTo(-8, 10); c.fill(); c.restore();
+    }
+    if (w.storm) { // storm: slate tint, slanted rain along the wind, lightning flash
+      c.fillStyle = 'rgba(44,52,78,0.22)'; c.fillRect(0, 0, W, H);
+      const ga = w.gust.s > 5 ? w.gust.a : w.wind.a, gs = 0.35 + Math.min(1, w.gust.s / 150), rx = Math.cos(ga) * 26 * gs, ry = 30;
+      c.strokeStyle = 'rgba(230,236,250,0.5)'; c.lineWidth = 1.5; c.beginPath();
+      for (let i = 0; i < 90; i++) { const x = ((i * 137.5 + w.t * (90 + rx * 9)) % (W + 80)) - 40, y = ((i * 91.3 + w.t * 640) % (H + 80)) - 40; c.moveTo(x, y); c.lineTo(x + rx, y + ry); }
+      c.stroke();
+      if (w.flash > 0) { c.fillStyle = `rgba(255,255,240,${Math.min(0.6, w.flash * 1.6)})`; c.fillRect(0, 0, W, H); }
     }
     // damage direction wedges
     for (const m of this.dmgDirs) { const f = m.t / m.max, R0 = Math.min(W, H) * 0.36; c.globalAlpha = f * 0.85; c.strokeStyle = '#e4572e'; c.lineWidth = 10; c.lineCap = 'round'; c.beginPath(); c.arc(W / 2, H / 2, R0, m.a - 0.28, m.a + 0.28); c.stroke(); c.strokeStyle = INK; c.lineWidth = 2; c.beginPath(); c.arc(W / 2, H / 2, R0 + 7, m.a - 0.28, m.a + 0.28); c.stroke(); }
@@ -217,7 +225,7 @@ export class Renderer {
     for (const b of w.blimps) if (b.alive) { c.fillStyle = TEAM_COLORS[b.team]; c.beginPath(); c.ellipse(b.x * k, b.y * k, 7 * this.dpr, 3 * this.dpr, b.a, 0, 7); c.fill(); }
     const r = 2 * this.dpr;
     for (const p of w.planes) {
-      if (!p.alive || p === me || p.inCloud) continue;
+      if (!p.alive || p === me || (p.inCloud && !w.flash)) continue;
       c.fillStyle = w.teamed ? TEAM_COLORS[p.team] : w.aceId === p.id ? '#e9b949' : 'rgba(43,42,51,0.7)';
       c.fillRect(p.x * k - r, p.y * k - r, r * 2, r * 2);
       if (w.aceId === p.id) { c.strokeStyle = '#e9b949'; c.lineWidth = this.dpr; c.beginPath(); c.arc(p.x * k, p.y * k, r * 2.6, 0, 7); c.stroke(); }
