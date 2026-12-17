@@ -16,6 +16,9 @@ const cases = {
   team: ['teams', 'normal', `w.teamScore=[10,2]; w.endRound(); await T(2200)`],
   blimp: ['blimp', 'normal', `w.hitBlimp(w.blimps[1], 99999, me); await T(2200)`],
   guard: ['blimp', 'normal', `w.hitBlimp(w.blimps[1], 99999, me); await T(2200)`],
+  storm: ['ffa', 'normal', `__dog.start(); const w2 = __dog.world; if (!w2.storm) { __dog.S.weather = 'storm'; __dog.start(); } const W = __dog.world, M = __dog.me; for (let i = 0; i < 3; i++) W.kill(W.planes.find(q => q.alive && q !== M), M, 'gun')`],
+  boltkill: ['ffa', 'normal', `__dog.S.weather = 'storm'; __dog.start(); const W = __dog.world, M = __dog.me; await T(150); W.nextBolt = W.t + 0.05; await T(250); W.kill(W.planes.find(q => q.alive && q !== M), M, 'gun')`],
+  daily: ['ffa', 'normal', `__dog.start(true); const W = __dog.world, M = __dog.me; M.invuln = 99; if (W.mode === 'ffa') { for (let i = 0; i < 10; i++) W.kill(W.planes.find(q => q.alive && q !== M && W.enemies(M, q)), M, 'gun'); } else { if (W.mode === 'blimp') W.hitBlimp(W.blimps[1], 99999, M); else { W.teamScore = [9, 1]; W.endRound(); } await T(2200); }`],
 };
 let pass = 0;
 for (const [id, [mode, diff, code]] of Object.entries(cases)) {

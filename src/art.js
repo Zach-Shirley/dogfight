@@ -13,10 +13,12 @@ export const LIVERIES = {
   mint: { name: 'Mint', base: '#9fe0c4' },
   zeppelin: { name: 'Zeppelin', base: '#c9b8e8' },
   midnight: { name: 'Midnight', base: '#1d1b2e' },
+  thunder: { name: 'Thunderhead', base: '#4a5578' },
+  medal: { name: 'Daily Medal', base: '#f7f1e3' },
 };
 export const TRAILS = {
   classic: { name: 'Smoke' }, puff: { name: 'Puffs' }, confetti: { name: 'Confetti' }, sparkle: { name: 'Sparkle' },
-  ribbon: { name: 'Ribbon' }, flame: { name: 'Flame' }, rainbow: { name: 'Rainbow' }, ink: { name: 'Ink' }, hearts: { name: 'Hearts' }, bolt: { name: 'Lightning' },
+  ribbon: { name: 'Ribbon' }, flame: { name: 'Flame' }, rainbow: { name: 'Rainbow' }, ink: { name: 'Ink' }, hearts: { name: 'Hearts' }, bolt: { name: 'Lightning' }, rain: { name: 'Raindrops' },
 };
 export const COLORS = ['#f7f1e3', '#e4572e', '#2a9d8f', '#e9c46a', '#3d8bd9', '#d94f8a', '#7b6cd9', '#58a55c'];
 
@@ -63,6 +65,8 @@ function pattern(c, l, base) {
     case 'navy': star(c, -4, -9, 5, '#fff'); star(c, -4, 9, 5, '#fff'); c.fillStyle = '#e4572e'; c.fillRect(-30, -1.5, 60, 3); break;
     case 'mint': c.fillStyle = '#fff'; c.fillRect(-30, -12, 70, 3); c.fillRect(-30, 9, 70, 3); c.fillStyle = '#2a9d8f'; c.fillRect(18, -20, 4, 40); break;
     case 'zeppelin': c.strokeStyle = '#7b6cd9'; c.lineWidth = 2; for (let r = 6; r < 40; r += 7) { c.beginPath(); c.arc(-6, 0, r, 0, 7); c.stroke(); } break;
+    case 'thunder': c.fillStyle = '#c8d6e5'; for (const [x, y, r] of [[-12, -10, 7], [-4, -13, 6], [-14, 9, 6], [-5, 12, 6]]) { c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); } c.fillStyle = '#ffd166'; c.strokeStyle = '#2b2a33'; c.lineWidth = 1; c.beginPath(); c.moveTo(14, -6); c.lineTo(4, 1); c.lineTo(10, 1); c.lineTo(0, 9); c.lineTo(6, 0); c.lineTo(0, 0); c.closePath(); c.fill(); c.stroke(); break;
+    case 'medal': c.fillStyle = '#3d8bd9'; c.fillRect(-30, -6, 60, 4); c.fillStyle = '#e4572e'; c.fillRect(-30, 2, 60, 4); c.fillStyle = '#e9b949'; c.beginPath(); c.arc(-2, 0, 7, 0, 7); c.fill(); star(c, -2, 0, 5, '#fff6c9'); break;
     case 'midnight': c.fillStyle = '#fff'; for (const [x, y] of [[8, -5], [-6, -12], [-12, 10], [2, 9], [-17, -3], [16, 2], [-2, -2]]) { c.beginPath(); c.arc(x, y, 1.1, 0, 7); c.fill(); } star(c, -8, 2, 4, '#ffd166'); break;
   }
 }
@@ -107,6 +111,7 @@ export function drawTrail(c, p, style, now, own) {
     if (style === 'puff') { c.fillStyle = '#fff'; c.beginPath(); c.arc(r.x, r.y, 3 + (1 - f) * 8, 0, 7); c.fill(); }
     else if (style === 'confetti') { c.fillStyle = CONF[i % CONF.length]; c.save(); c.translate(r.x + Math.sin(i * 7) * 6, r.y + Math.cos(i * 5) * 6); c.rotate(i + age * 4); c.fillRect(-3, -1.5, 6, 3); c.restore(); }
     else if (style === 'sparkle') { star(c, r.x + Math.sin(i * 3) * 4, r.y + Math.cos(i * 3) * 4, 2 + 3 * f, i & 1 ? '#fff' : '#ffd166'); }
+    else if (style === 'rain') { c.strokeStyle = i & 1 ? '#6fa8dc' : '#cfe2f3'; c.lineWidth = 2; c.beginPath(); const ox = Math.sin(i * 5) * 6, oy = Math.cos(i * 3) * 6; c.moveTo(r.x + ox, r.y + oy); c.lineTo(r.x + ox - 3, r.y + oy + 8 + 6 * (1 - f)); c.stroke(); }
     else if (style === 'hearts') { if (i & 1) continue; heart(c, r.x, r.y, 3 + 3 * f, '#e05780'); }
   }
   c.globalAlpha = 1;

@@ -263,6 +263,7 @@ export class World {
         k.life.kills++; k.life.bestStreak = Math.max(k.life.bestStreak, k.streak);
         if (kind === 'missile') k.life.missileKills++;
         if (k.hp < P.hp * 0.2) k.life.lowHpKill = true;
+        if (this.storm && this.t - (this.lastBoltT ?? -99) < 3) k.life.boltKill = true;
         if (!k.life.overheated) k.life.coolKills++;
         if (wasAce) k.life.aceKill = true;
       }
@@ -353,7 +354,7 @@ export class World {
     else if (g.phase === 'blow') { const k = Math.min(1, g.t / 0.8); g.s += ((g.peak * k) - g.s) * Math.min(1, dt * 4); if (g.t <= 0) { g.phase = 'calm'; g.t = 7 + this.R() * 7; } }
     else if (g.phase === 'calm') g.s = Math.max(0, g.s - dt * 160);
     this.flash = Math.max(0, this.flash - dt);
-    if (this.t >= this.nextBolt) { if (this.nextBolt > 0) { this.flash = 0.45; this.emit({ type: 'lightning' }); } this.nextBolt = this.t + 9 + this.R() * 9; }
+    if (this.t >= this.nextBolt) { if (this.nextBolt > 0) { this.flash = 0.45; this.lastBoltT = this.t; this.emit({ type: 'lightning' }); } this.nextBolt = this.t + 9 + this.R() * 9; }
   }
   endRound(winner) {
     if (this.over || this.mode === 'ffa') return;

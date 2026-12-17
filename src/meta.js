@@ -1,10 +1,10 @@
 // Saves, achievements and unlocks. Storage key prefix "dogfight." so the game works under /play/dogfight/.
 const KEY = 'dogfight.save';
-export const DEFAULTS = { v: 1, name: '', mode: 'ffa', diff: 'normal', sky: 'busy', livery: 'classic', trail: 'classic', color: '#e4572e', muted: false, weather: 'clear', autofire: 'touch', haptics: true, hand: 'right', best: {}, badges: {}, stats: { kills: 0, deaths: 0, flights: 0, wins: 0, missiles: 0, time: 0, bestStreak: 0 }, seenHelp: false };
+export const DEFAULTS = { v: 1, name: '', mode: 'ffa', diff: 'normal', sky: 'busy', livery: 'classic', trail: 'classic', color: '#e4572e', muted: false, weather: 'clear', autofire: 'touch', haptics: true, hand: 'right', best: {}, badges: {}, daily: {}, stats: { kills: 0, deaths: 0, flights: 0, wins: 0, missiles: 0, time: 0, bestStreak: 0 }, seenHelp: false };
 export function load() {
   let s = null; try { s = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { s = null; }
   const d = structuredClone(DEFAULTS); if (!s || typeof s !== 'object') return d;
-  const out = Object.assign(d, s); out.stats = Object.assign(structuredClone(DEFAULTS.stats), s.stats || {}); out.best = s.best || {}; out.badges = s.badges || {};
+  const out = Object.assign(d, s); out.stats = Object.assign(structuredClone(DEFAULTS.stats), s.stats || {}); out.best = s.best || {}; out.badges = s.badges || {}; out.daily = s.daily || {};
   return out;
 }
 export function save(s) { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* storage full or blocked */ } }
@@ -31,7 +31,23 @@ export const BADGES = [
   { id: 'vet', name: 'Veteran', how: '50 total kills', trail: 'hearts' },
   { id: 'collect', name: 'Collector', how: 'Grab 15 pickups in one flight', livery: 'mint' },
   { id: 'clutch', name: 'Clutch', how: 'Get a kill below 20% health', trail: 'bolt' },
+  { id: 'storm', name: 'Storm Chaser', how: '3 kills in one Storm flight', livery: 'thunder' },
+  { id: 'boltkill', name: 'Bolt From the Blue', how: 'Shoot someone down within 3 s of lightning', trail: 'rain' },
+  { id: 'daily', name: 'Daily Pilot', how: 'Complete a daily challenge', livery: 'medal' },
 ];
 export function unlockedLiveries(s) { const u = new Set(['classic']); for (const b of BADGES) if (s.badges[b.id] && b.livery) u.add(b.livery); return u; }
 export function unlockedTrails(s) { const u = new Set(['classic']); for (const b of BADGES) if (s.badges[b.id] && b.trail) u.add(b.trail); return u; }
+// Daily challenge: same sky, settings and goal for everyone on a local date.
+export function todayKey(d = new Date()) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+export function dailyFor(key) {
+  let h = 2166136261; for (const ch of key) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+  let a = h; const R = () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const pick = arr => arr[(R() * arr.length) | 0];
+  const mode = pick(['ffa', 'ffa', 'ffa', 'teams', 'blimp']), diff = pick(['normal', 'normal', 'hard']), sky = pick(['light', 'busy', 'busy', 'swarm']), weather = R() < 0.4 ? 'storm' : 'clear';
+  let goal;
+  if (mode !== 'ffa') goal = { kind: 'win', n: 1, text: mode === 'blimp' ? 'Win the blimp battle' : 'Win the round' };
+  else { const g = pick(['score', 'kills', 'streak']); goal = g === 'score' ? { kind: 'score', n: 800 + ((R() * 5) | 0) * 200 } : g === 'kills' ? { kind: 'kills', n: 4 + ((R() * 4) | 0) } : { kind: 'streak', n: 3 + ((R() * 2) | 0) };
+    goal.text = { score: `Score ${goal.n.toLocaleString()} in one flight`, kills: `${goal.n} kills in one flight`, streak: `Get a ${goal.n}-kill streak` }[goal.kind]; }
+  return { key, mode, diff, sky, weather, goal, seed: h };
+}
 export function badgeFor(kind, id) { return BADGES.find(b => b[kind] === id); }
