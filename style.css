@@ -147,3 +147,7 @@ body.lefty #feed { left: auto; right: 10px; align-items: flex-end; }
 .mission { text-align: left; border: 2.5px solid var(--ink); border-radius: 12px; background: #fff; padding: 8px 12px; box-shadow: 2px 2px 0 var(--ink); display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
 .mission b { font-size: 15px; } .mission small { font-size: 11px; opacity: 0.75; }
 .mission.done { background: #e3f2df; } .mission.locked { opacity: 0.5; }
+#deskAmmo b { font-weight: 900; opacity: 0.55; }
+#deskAmmo b.has { opacity: 1; color: #c0392b; }
+#deskAmmo b.lockd { opacity: 1; color: #fff; background: #e4572e; border-radius: 6px; padding: 0 5px; }
+#timer.draft { background: #ffd166; box-shadow: 0 0 0 3px rgba(255,209,102,0.5), 2px 2px 0 var(--ink); }

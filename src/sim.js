@@ -74,7 +74,7 @@ export class World {
     if (this.mode === 'blimp') this.makeBlimps();
     if (this.canyon) this.makeRocks();
     this.makePickups(Math.round(sky.bots * 0.75));
-    const nBots = opts.bots ?? sky.bots, mix = DIFFS[this.diff].mix;
+    const nBots = opts.bots ?? sky.bots, mix = opts.mix || DIFFS[this.diff].mix; // missions may set their own pilot mix
     const names = NAMES.slice(); for (let i = names.length - 1; i > 0; i--) { const j = (this.R() * (i + 1)) | 0;[names[i], names[j]] = [names[j], names[i]]; }
     this.player = null;
     if (!opts.noPlayer) this.player = this.addPlane({ name: opts.name || 'You', isPlayer: true, team: 0, skill: 1, livery: opts.livery || 'classic', trail: opts.trail || 'classic', color: opts.color || '#f7f1e3', frame: opts.frame, startMissiles: opts.startMissiles });
@@ -87,6 +87,7 @@ export class World {
       const fr = opts.frames ? opts.frames[i % opts.frames.length] : ['dart', 'jet', 'dart', 'glider'][ti % 4];
       this.addPlane({ frame: fr, name: names[i % names.length] + (i >= names.length ? ' ' + (1 + (i / names.length | 0)) : ''), skill, team, color: this.teamed ? TEAM_COLORS[team] : BOT_COLORS[i % BOT_COLORS.length] });
     }
+    if (opts.calm) { let k = 0; for (const p of this.planes) if (!p.isPlayer && k++ % 3) p.calm = true; if (this.player) this.player.calmTarget = true; } // calm missions: two in three pilots leave you alone
     this.makeNamedAces(opts);
     for (const p of this.planes) this.spawn(p, true);
     this.assignRoles();
@@ -560,7 +561,7 @@ export class World {
     let best = null, bs = 1e9;
     const teamBlimp = this.mode === 'blimp';
     for (const q of this.planes) {
-      if (!q.alive || !this.enemies(p, q)) continue;
+      if (!q.alive || !this.enemies(p, q) || (p.calm && q.calmTarget)) continue;
       const dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy);
       const hunt = (st === 'magpie' && q.id === this.aceId) || q === p.prey; // prey: a mission ace that comes looking for you
       if (d > (hunt ? 2600 : sk.sight) || (q.inCloud && d > 200 && !this.flash) || !this.seen(q, d, p)) continue;

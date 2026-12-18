@@ -37,7 +37,7 @@ function showMenu() {
   $('name').value = S.name;
   chips($('modes'), MODES, 'mode', v => v.time ? `${v.time / 60} min rounds` : 'endless');
   chips($('diffs'), DIFFS, 'diff', (v, id) => ({ easy: 'mostly rookies', normal: 'mixed', hard: 'many aces' })[id]);
-  chips($('skies'), SKIES, 'sky', v => `${v.bots} pilots`);
+  chips($('skies'), SKIES, 'sky', v => `${v.bots} rivals`);
   chips($('weathers'), WEATHER, 'weather', v => v.sub);
   chips($('maps'), MAPS, 'map', v => v.sub);
   bestLine();
@@ -63,7 +63,8 @@ $('autofireBtn').onclick = () => { S.autofire = ({ touch: 'on', on: 'off', off: 
 muteLabels();
 for (const [btn, panel] of [['hangarBtn', 'hangar'], ['overHangar', 'hangar'], ['badgesBtn', 'badges'], ['helpBtn', 'help']]) $(btn).onclick = () => openPanel(panel);
 for (const el of document.querySelectorAll('.panel .close')) el.onclick = () => { el.closest('.overlay').classList.add('hidden'); if (state === 'over') bestLine(); };
-function openPanel(id) { if (id === 'campaign') buildCampaign(); if (id === 'hangar') buildHangar(); if (id === 'badges') buildBadges(); $(id).classList.remove('hidden'); }
+function openPanel(id) { if (id === 'campaign') buildCampaign(); if (id === 'hangar') buildHangar(); if (id === 'badges') buildBadges(); document.body.appendChild($(id)); $(id).classList.remove('hidden'); } // last in the page, so it opens above the results screen
+function closeTopPanel() { const open = [...document.querySelectorAll('.overlay')].filter(o => ['hangar', 'badges', 'help', 'campaign'].includes(o.id) && !o.classList.contains('hidden')); if (!open.length) return false; const top = open[open.length - 1]; const x = top.querySelector('.close'); if (x) x.click(); else top.classList.add('hidden'); return true; }
 
 function thumb(liv, col, trail) {
   const cv = document.createElement('canvas'); cv.width = 112; cv.height = 80; const c = cv.getContext('2d');
@@ -112,13 +113,13 @@ function toast(t, sub) { const el = $('toast'); el.innerHTML = t + (sub ? `<smal
 function start(daily, mission) {
   sfx.init();
   const D = daily ? dailyFor(todayKey()) : mission != null ? MISSIONS[mission] : null;
-  world = new World({ mode: D ? D.mode : S.mode, diff: D ? D.diff : S.diff, sky: D ? D.sky : S.sky, weather: D ? D.weather : S.weather, map: D ? D.map || 'open' : S.map, aceStyle: D && D.aceStyle, namedAces: D ? D.namedAces : undefined, aceHunts: !!(D && D.aceHunts), aceSkill: D ? D.aceSkill : undefined, seed: D ? D.seed : undefined, name: S.name || 'You', livery: S.livery, trail: S.trail, color: S.color, frame: S.frame, startMissiles: mission != null ? MISSIONS[mission].missiles : 0 });
+  world = new World({ mode: D ? D.mode : S.mode, diff: D ? D.diff : S.diff, sky: D ? D.sky : S.sky, weather: D ? D.weather : S.weather, map: D ? D.map || 'open' : S.map, aceStyle: D && D.aceStyle, namedAces: D ? D.namedAces : undefined, aceHunts: !!(D && D.aceHunts), aceSkill: D ? D.aceSkill : undefined, mix: D ? D.mix : undefined, calm: !!(D && D.calm), seed: D ? D.seed : undefined, name: S.name || 'You', livery: S.livery, trail: S.trail, color: S.color, frame: S.frame, startMissiles: mission != null ? MISSIONS[mission].missiles : 0 });
   me = world.player; R.setWorld(world); R.follow(me, 0, true);
   flight = { metAces: new Set(), peakRank: 99, newBadges: [], start: performance.now(), killedBy: null, deadAt: 0, daily: daily ? D : null, mission: mission ?? null, goal: D ? D.goal : null };
   S.stats.flights++; save(S);
   for (const id of ['menu', 'over', 'pause', 'hangar', 'badges', 'help', 'campaign']) $(id).classList.add('hidden');
-  $('hud').classList.remove('hidden'); $('feed').innerHTML = '';
-  $('teamBar').classList.toggle('hidden', !world.teamed); $('timer').classList.toggle('hidden', !world.teamed);
+  $('hud').classList.remove('hidden'); $('feed').innerHTML = ''; $('banner').innerHTML = ''; $('banner').classList.remove('show'); $('killMsg').innerHTML = '';
+  $('teamBar').classList.toggle('hidden', !world.teamed); $('timer').classList.toggle('hidden', !world.teamed && mission == null);
   state = 'play'; acc = 0; last = performance.now(); document.body.classList.remove('results');
   if (mission != null) showTip(`✈ Mission ${mission + 1}: ${D.name}<br><small>${D.brief}</small><br><b>${D.goal.text}</b>`, 6000);
   else if (D) showTip(`★ Daily challenge: <b>${D.goal.text}</b>`, 5000);
@@ -141,7 +142,7 @@ function gameOver(kind) {
   S.stats.time += alive;
   const D = flight.daily, M = flight.mission, key = M != null ? 'mission:' + M : D ? 'daily:' + D.key : bestKey(), prev = S.best[key] || 0, sc = me.score; if (sc > prev) S.best[key] = sc;
   if (flight.goal && flight.goal.kind === 'win' && kind === 'round' && world.winner === me.team) goalDone();
-  let title = kind === 'mission' ? 'Mission complete ✈' : 'Shot down', sub = kind === 'mission' ? 'landed safely' : flight.killedBy ? `by ${flight.killedBy}${flight.rock ? ' (into the rocks)' : ''}` : flight.rock ? 'hit the rocks' : '';
+  let title = kind === 'mission' ? 'Mission complete ✈' : 'Shot down', sub = kind === 'mission' ? 'goal done, flight over' : flight.killedBy ? `by ${flight.killedBy}${flight.rock ? ' (into the rocks)' : ''}` : flight.rock ? 'hit the rocks' : '';
   if (kind === 'round') {
     const w = world.winner, won = w === me.team;
     title = w < 0 ? 'Draw' : won ? 'Victory!' : 'Defeat';
@@ -227,6 +228,7 @@ window.addEventListener('keydown', e => {
   if (k === ' ' || k.startsWith('arrow')) e.preventDefault();
   if (k === 'e' && me) me.ctl.missile = true;
   if ((k === 'f' || k === 'q') && me) me.ctl.flare = true;
+  if (k === 'escape' && closeTopPanel()) return;
   if (k === 'p' || k === 'escape') { if (state === 'play') pause(); else if (state === 'paused') resume(); }
   if (k === 'm') toggleMute();
   if (k === 'enter' && (state === 'over' || state === 'menu') && $('hangar').classList.contains('hidden')) start();
@@ -328,7 +330,8 @@ function hud() {
   setBar('enBar', me.energy / 100); $('enBar').classList.toggle('draft', me.drafting);
   setBar('heatBar', 1 - me.heat); $('heatBar').classList.toggle('hot', me.overheated);
   $('heatBar').querySelector('span').textContent = me.overheated ? 'OVERHEAT' : 'GUNS';
-  $('missN').textContent = me.missiles; $('flareN').textContent = me.flares;
+  $('missN').textContent = me.missiles; $('flareN').textContent = me.flares; $('deskAmmo').innerHTML = `<b class="${me.missiles ? (me.locked ? 'lockd' : 'has') : ''}">Missiles ${me.missiles}</b> · Flares ${me.flares} │ `;
+  if (flight.mission != null && !world.teamed) { const g = flight.goal, l = me.life; $('timer').textContent = g.kind === 'draft' ? `Slipstream ${Math.min(g.n, l.draftT).toFixed(1)} / ${g.n} s${me.drafting ? ' ⟫' : ''}` : g.kind === 'kills' ? `Kills ${Math.min(g.n, l.kills)} / ${g.n}` : g.kind === 'streak' ? `Streak ${Math.min(g.n, me.streak)} / ${g.n}` : g.kind === 'missile' ? `Missile kills ${Math.min(g.n, l.missileKills)} / ${g.n}` : g.kind === 'namedkill' ? 'Goal: a named ace ✦' : g.kind === 'acekill' ? 'Goal: the ace ★ or ✦' : 'Goal: ' + g.text; $('timer').classList.toggle('draft', g.kind === 'draft' && me.drafting); }
   $('btnMissile').classList.toggle('dim', me.missiles === 0); $('btnMissile').classList.toggle('ready', me.locked && me.missiles > 0);
   $('btnFlare').classList.toggle('dim', me.flares === 0 || me.flareCd > 0);
   const auto = S.autofire === 'on' || (S.autofire === 'touch' && isTouch); $('btnFire').textContent = auto ? 'GUNS·A' : 'GUNS';

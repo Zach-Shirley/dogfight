@@ -160,17 +160,28 @@ export class Renderer {
     const shown = p => !w.night || p === me || !me || Math.hypot(p.x - me.x, p.y - me.y) < w.youSee || w.lit(p);
     // names, ace star, lock reticle (on top of clouds only when visible)
     c.textAlign = 'center'; const fs = Math.round(12 / Math.min(1, z)); c.font = `700 ${fs}px "Trebuchet MS", system-ui, sans-serif`;
+    const tags = [];
     for (const p of w.planes) {
       if (!p.alive || !inView(p.x, p.y, 60)) continue;
       if ((p.inCloud && p !== me && !w.flash) || !shown(p)) continue;
       if (p === me && p.inCloud) { c.strokeStyle = INK; c.lineWidth = 2; c.setLineDash([4, 4]); c.beginPath(); c.arc(p.x, p.y, 24, 0, 7); c.stroke(); c.setLineDash([]); }
       if (p !== me) {
-        c.fillStyle = p.ace ? '#a8321c' : w.teamed ? shade(TEAM_COLORS[p.team], -0.3) : INK; c.fillText(p.ace ? '✦ ' + p.name : p.name, p.x, p.y - 34);
+        c.fillStyle = p.ace ? '#a8321c' : w.teamed ? shade(TEAM_COLORS[p.team], -0.3) : INK; tags.push({ p, txt: p.ace ? '✦ ' + p.name : p.name, col: c.fillStyle });
         if (p.ace) { c.strokeStyle = 'rgba(168,50,28,0.6)'; c.lineWidth = 2; c.setLineDash([5, 5]); c.beginPath(); c.arc(p.x, p.y, 28, t * 2, t * 2 + 6.283); c.stroke(); c.setLineDash([]); }
         if (p.hp < p.maxHp) { c.fillStyle = 'rgba(43,42,51,0.25)'; c.fillRect(p.x - 16, p.y + 26, 32, 4); c.fillStyle = p.hp < 35 ? '#e4572e' : '#2a9d8f'; c.fillRect(p.x - 16, p.y + 26, 32 * p.hp / p.maxHp, 4); }
       }
       if (w.aceId === p.id) { star(c, p.x, p.y - (p === me ? 30 : 46), 9, INK); star(c, p.x, p.y - (p === me ? 30 : 46), 7, '#ffd166'); }
     }
+    // name tags: most important first (named aces, lock target, the ace, then nearest); a tag that
+    // would overlap one already drawn is skipped, so crowds on a phone don't stack into a smear
+    const lockQ = me && me.lockOn, pri = g => (g.p.ace ? 0 : g.p === lockQ ? 1 : g.p.id === w.aceId ? 2 : 3) * 1e7 + (me ? Math.hypot(g.p.x - me.x, g.p.y - me.y) : 0);
+    tags.sort((a, b) => pri(a) - pri(b)); const placed = [];
+    for (const g of tags) {
+      const hw = c.measureText(g.txt).width / 2 + fs / 4, y = g.p.y - 34, top = y - fs * 1.05, bot = y + fs * 0.45;
+      if (placed.some(b => g.p.x - hw < b.r && g.p.x + hw > b.l && top < b.b && bot > b.t)) { g.hid = true; continue; }
+      placed.push({ l: g.p.x - hw, r: g.p.x + hw, t: top, b: bot }); c.fillStyle = g.col; c.fillText(g.txt, g.p.x, y);
+    }
+    this.tagStats = { n: tags.length, shown: placed.length };
     if (me && me.alive && me.lockOn && me.missiles > 0) {
       const q = me.lockOn, f = Math.min(1, me.lockT / P.lockTime), r = 40 - 18 * f;
       c.strokeStyle = me.locked ? '#e4572e' : INK; c.lineWidth = 2.5;

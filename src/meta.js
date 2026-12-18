@@ -64,8 +64,8 @@ export function dailyStreak(daily, now = new Date()) {
 }
 // Campaign: fixed missions, each unlocked by finishing the one before. Goals are met within one flight (or by winning the round).
 export const MISSIONS = [
-  { name: 'First Sortie', brief: 'Easy skies. Get the feel of the stick.', mode: 'ffa', diff: 'easy', sky: 'light', weather: 'clear', seed: 1101, goal: { kind: 'kills', n: 1, text: 'Shoot down a plane' } },
-  { name: 'Slipstream School', brief: 'Tuck into contrails to refill boost.', mode: 'ffa', diff: 'easy', sky: 'busy', weather: 'clear', seed: 1102, goal: { kind: 'draft', n: 8, text: 'Ride contrails for 8 s in one flight' } },
+  { name: 'First Sortie', brief: 'Rookies only. Get the feel of the stick. Head-on passes and missile pickups (red) are your friends.', mix: [1, 0, 0], mode: 'ffa', diff: 'easy', sky: 'light', weather: 'clear', seed: 1101, goal: { kind: 'kills', n: 1, text: 'Shoot down a plane' } },
+  { name: 'Slipstream School', brief: 'Rookies only, and most are busy with each other. Sit right behind a plane, in its fresh white contrail. The goal pill glows while you ride.', mix: [1, 0, 0], calm: true, mode: 'ffa', diff: 'easy', sky: 'busy', weather: 'clear', seed: 1102, goal: { kind: 'draft', n: 8, text: 'Ride contrails for 8 s in one flight' } },
   { name: 'Fox Two', brief: 'You start with 4 missiles. Keep a plane in your nose until it locks, then fire.', missiles: 4, mode: 'ffa', diff: 'easy', sky: 'busy', weather: 'clear', seed: 1103, goal: { kind: 'missile', n: 1, text: 'Score a missile kill' } },
   { name: 'Weather Front', brief: 'Gusts shove everyone. Lean into the arrow.', mode: 'ffa', diff: 'normal', sky: 'busy', weather: 'storm', seed: 1104, goal: { kind: 'kills', n: 2, text: 'Shoot down 2 planes in one flight' } },
   { name: 'Night Raid', brief: 'They run dark. Your guns give you away.', mode: 'ffa', diff: 'normal', sky: 'busy', weather: 'night', seed: 1105, goal: { kind: 'streak', n: 2, text: 'Get a 2-kill streak' } },
