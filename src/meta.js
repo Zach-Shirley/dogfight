@@ -1,6 +1,6 @@
 // Saves, achievements and unlocks. Storage key prefix "dogfight." so the game works under /play/dogfight/.
 const KEY = 'dogfight.save';
-export const DEFAULTS = { v: 1, name: '', mode: 'ffa', diff: 'normal', sky: 'busy', livery: 'classic', trail: 'classic', color: '#e4572e', frame: 'dart', muted: false, weather: 'clear', autofire: 'touch', haptics: true, hand: 'right', best: {}, badges: {}, daily: {}, campaign: {}, stats: { kills: 0, deaths: 0, flights: 0, wins: 0, missiles: 0, time: 0, bestStreak: 0 }, seenHelp: false };
+export const DEFAULTS = { v: 1, name: '', mode: 'ffa', diff: 'normal', sky: 'busy', livery: 'classic', trail: 'classic', color: '#e4572e', frame: 'dart', muted: false, weather: 'clear', map: 'open', autofire: 'touch', haptics: true, hand: 'right', best: {}, badges: {}, daily: {}, campaign: {}, stats: { kills: 0, deaths: 0, flights: 0, wins: 0, missiles: 0, time: 0, bestStreak: 0 }, seenHelp: false };
 export function load() {
   let s = null; try { s = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { s = null; }
   const d = structuredClone(DEFAULTS); if (!s || typeof s !== 'object') return d;
@@ -36,7 +36,9 @@ export const BADGES = [
   { id: 'daily', name: 'Daily Pilot', how: 'Complete a daily challenge', livery: 'medal' },
   { id: 'owl', name: 'Night Owl', how: '3 kills in one Night flight', livery: 'owl' },
   { id: 'streak3', name: 'Regular', how: 'Complete dailies 3 days in a row', trail: 'lantern' },
-  { id: 'campaign', name: 'Wings Earned', how: 'Finish all 7 campaign missions', livery: 'wings' },
+  { id: 'campaign', name: 'Wings Earned', how: 'Finish every campaign mission', livery: 'wings' },
+  { id: 'named', name: 'Giant Killer', how: 'Shoot down a named ace ✦', livery: 'crest' },
+  { id: 'canyon', name: 'Canyon Runner', how: '3 kills in one Canyon flight', trail: 'dust' },
 ];
 export function unlockedLiveries(s) { const u = new Set(['classic']); for (const b of BADGES) if (s.badges[b.id] && b.livery) u.add(b.livery); return u; }
 export function unlockedTrails(s) { const u = new Set(['classic']); for (const b of BADGES) if (s.badges[b.id] && b.trail) u.add(b.trail); return u; }
@@ -51,7 +53,8 @@ export function dailyFor(key) {
   if (mode !== 'ffa') goal = { kind: 'win', n: 1, text: mode === 'blimp' ? 'Win the blimp battle' : 'Win the round' };
   else { const g = pick(['score', 'kills', 'streak']); goal = g === 'score' ? { kind: 'score', n: 800 + ((R() * 5) | 0) * 200 } : g === 'kills' ? { kind: 'kills', n: 4 + ((R() * 4) | 0) } : { kind: 'streak', n: 3 + ((R() * 2) | 0) };
     goal.text = { score: `Score ${goal.n.toLocaleString()} in one flight`, kills: `${goal.n} kills in one flight`, streak: `Get a ${goal.n}-kill streak` }[goal.kind]; }
-  return { key, mode, diff, sky, weather, goal, seed: h };
+  const map = R() < 0.25 ? 'canyon' : 'open'; // drawn last so older days keep their mode, sky and goal
+  return { key, mode, diff, sky, weather, map, goal, seed: h };
 }
 // Daily streak: consecutive completed days ending today (or yesterday, so an unplayed today doesn't break it yet).
 export function dailyStreak(daily, now = new Date()) {
@@ -68,6 +71,7 @@ export const MISSIONS = [
   { name: 'Night Raid', brief: 'They run dark. Your guns give you away.', mode: 'ffa', diff: 'normal', sky: 'busy', weather: 'night', seed: 1105, goal: { kind: 'streak', n: 2, text: 'Get a 2-kill streak' } },
   { name: 'Escort Duty', brief: 'Keep our blimp flying and pop theirs.', mode: 'blimp', diff: 'normal', sky: 'busy', weather: 'clear', seed: 1106, goal: { kind: 'win', n: 1, text: 'Win the blimp battle' } },
   { name: 'Ace Hunt', brief: 'The most crowded sky. Find the ace and take them down.', mode: 'ffa', diff: 'normal', sky: 'swarm', weather: 'clear', seed: 1107, goal: { kind: 'acekill', n: 1, text: 'Shoot down the ace ★, or become it' } },
+  { name: 'Canyon Run', brief: 'Rock spires stop bullets, and a named ace ✦ is loose. Fly the gaps.', mode: 'ffa', diff: 'normal', sky: 'busy', weather: 'clear', map: 'canyon', seed: 1108, goal: { kind: 'kills', n: 2, text: 'Shoot down 2 planes among the spires' } },
 ];
 export function missionOpen(s, i) { return i === 0 || !!(s.campaign && s.campaign[i - 1]); }
 export function badgeFor(kind, id) { return BADGES.find(b => b[kind] === id); }

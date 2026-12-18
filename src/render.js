@@ -2,12 +2,13 @@ import { planeSprite, shadowSprite, drawTrail, makeCanvas, INK, star, shade } fr
 import { TEAM_COLORS, P, NIGHT } from './sim.js';
 
 const GS = 0.3; // ground canvas scale
+const DESERT = ['#ecd0a0', '#e3b98a', '#efd9b0', '#dcb48c', '#e9c497', '#f1dcb6'];
 const FIELDS = ['#dfe5c2', '#efdca6', '#f3cfa8', '#cbe2d6', '#e5dbee', '#d6e3bd', '#f2e2bd'];
 
 export class Renderer {
   constructor(canvas, mini) {
     this.cv = canvas; this.c = canvas.getContext('2d'); this.mini = mini; this.mc = mini.getContext('2d');
-    this.cam = { x: 0, y: 0, z: 1 }; this.marks = []; this.dmgDirs = []; this.aimHeading = null; this.parts = []; this.shake = 0; this.cloudImgs = new Map(); this.floaters = [];
+    this.cam = { x: 0, y: 0, z: 1 }; this.marks = []; this.dmgDirs = []; this.aimHeading = null; this.parts = []; this.shake = 0; this.cloudImgs = new Map(); this.floaters = []; this.rockImgs = new Map();
     this.resize();
   }
   resize() {
@@ -18,24 +19,25 @@ export class Renderer {
     const ms = this.mini.clientWidth || 110; this.mini.width = ms * dpr; this.mini.height = ms * dpr;
   }
   setWorld(w) {
-    this.world = w; this.parts = []; this.floaters = []; this.cloudImgs.clear();
+    this.world = w; this.parts = []; this.floaters = []; this.cloudImgs.clear(); this.rockImgs.clear();
     // ground: patchwork fields, rivers, halftone
     const gs = Math.ceil(w.size * GS); const g = makeCanvas(gs, gs), c = g.getContext('2d'); this.ground = g;
     let seed = w.size * 13 + 7; const R = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-    c.fillStyle = '#f3e6c8'; c.fillRect(0, 0, gs, gs);
+    const PAL = w.canyon ? DESERT : FIELDS; c.fillStyle = w.canyon ? '#efd8ad' : '#f3e6c8'; c.fillRect(0, 0, gs, gs);
     const cell = 340 * GS;
     for (let x = -cell; x < gs + cell; x += cell) for (let y = -cell; y < gs + cell; y += cell) {
       const jx = (R() - 0.5) * cell * 0.5, jy = (R() - 0.5) * cell * 0.5;
       for (let k = 0; k < 3; k++) {
-        c.fillStyle = FIELDS[(R() * FIELDS.length) | 0]; const fw = cell * (0.35 + R() * 0.5), fh = cell * (0.3 + R() * 0.5);
+        c.fillStyle = PAL[(R() * PAL.length) | 0]; const fw = cell * (0.35 + R() * 0.5), fh = cell * (0.3 + R() * 0.5);
         rr(c, x + jx + R() * cell * 0.5, y + jy + R() * cell * 0.5, fw, fh, 10 * GS * 3); c.fill();
         if (R() < 0.3) { c.strokeStyle = 'rgba(43,42,51,0.05)'; c.lineWidth = 2; for (let i = 1; i < 5; i++) { c.beginPath(); c.moveTo(x + jx, y + jy + fh * i / 5); c.lineTo(x + jx + fw, y + jy + fh * i / 5); c.stroke(); } }
       }
     }
     // lakes and a river
+    if (w.canyon) c.globalAlpha = 0; // dry country: no lakes or river
     for (let i = 0; i < 6; i++) { c.fillStyle = '#9cc9d9'; c.beginPath(); c.ellipse(R() * gs, R() * gs, 40 + R() * 90, 30 + R() * 60, R() * 3, 0, 7); c.fill(); }
     c.strokeStyle = '#9cc9d9'; c.lineWidth = 22 * GS * 2; c.lineCap = 'round'; c.beginPath(); let rx = 0, ry = R() * gs; c.moveTo(rx, ry);
-    while (rx < gs) { rx += 60 + R() * 80; ry += (R() - 0.5) * 140; c.lineTo(rx, ry); } c.stroke();
+    while (rx < gs) { rx += 60 + R() * 80; ry += (R() - 0.5) * 140; c.lineTo(rx, ry); } c.stroke(); c.globalAlpha = 1;
     // halftone dots for a printed look
     // night: farmhouse and village lights (drawn above the dark)
     this.lights = [];
@@ -50,6 +52,21 @@ export class Renderer {
     c.fillStyle = '#c8d6e5'; for (const q of cl.puffs) { c.beginPath(); c.arc(q.dx, q.dy, q.r, 0, 7); c.fill(); }
     c.fillStyle = '#fbfaf5'; for (const q of cl.puffs) { c.beginPath(); c.arc(q.dx - q.r * 0.12, q.dy - q.r * 0.16, q.r * 0.86, 0, 7); c.fill(); }
     im.size = size; this.cloudImgs.set(cl, im); return im;
+  }
+  // a sandstone spire seen from above: cast shadow, dark flank, lit top with strata rings
+  rockImg(k) {
+    let im = this.rockImgs.get(k); if (im) return im;
+    const pad = 48, size = Math.ceil(k.r * 2 + pad * 2), sc = 0.6; im = makeCanvas(Math.ceil(size * sc), Math.ceil(size * sc)); const c = im.getContext('2d');
+    c.scale(sc, sc); c.translate(size / 2, size / 2);
+    let seed = k.seed % 2147483646 + 1; const R = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    const n = 13, pts = []; for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2, rr = k.r * (0.86 + R() * 0.16); pts.push([Math.cos(a) * rr, Math.sin(a) * rr]); }
+    const poly = (dx, dy, f) => { c.beginPath(); pts.forEach(([x, y], i) => i ? c.lineTo(x * f + dx, y * f + dy) : c.moveTo(x * f + dx, y * f + dy)); c.closePath(); };
+    c.fillStyle = 'rgba(43,42,51,0.22)'; poly(22, 30, 1); c.fill();
+    c.fillStyle = '#9a5a36'; poly(0, 0, 1); c.fill(); c.strokeStyle = INK; c.lineWidth = 2.5; c.stroke();
+    c.fillStyle = '#d4864f'; poly(-6, -9, 0.9); c.fill(); c.stroke();
+    c.strokeStyle = '#b86d3e'; c.lineWidth = 2; for (const f of [0.66, 0.42]) { poly(-6, -9, f); c.stroke(); }
+    c.fillStyle = 'rgba(255,226,180,0.45)'; c.beginPath(); c.ellipse(-6 - k.r * 0.28, -9 - k.r * 0.3, k.r * 0.32, k.r * 0.18, -0.6, 0, 7); c.fill();
+    im.size = size; this.rockImgs.set(k, im); return im;
   }
   burst(x, y, n, cols, spd = 180, life = 0.8, kind = 'scrap') {
     for (let i = 0; i < n && this.parts.length < 700; i++) { const a = Math.random() * 7, s = spd * (0.3 + Math.random()); this.parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life, max: life, col: cols[i % cols.length], r: kind === 'smoke' ? 6 + Math.random() * 10 : 2 + Math.random() * 3, kind, rot: Math.random() * 7 }); }
@@ -92,6 +109,8 @@ export class Renderer {
     // shadows
     const ss = 48;
     for (const p of w.planes) if (p.alive && inView(p.x, p.y, 80)) { const sh = shadowSprite(1, p.frame); c.save(); c.translate(p.x + 18, p.y + 26); c.rotate(p.a); c.drawImage(sh, -ss, -ss, ss * 2, ss * 2); c.restore(); }
+    // canyon spires (planes fly among them, so they sit under the planes)
+    if (w.canyon) for (const k of w.rocks) if (inView(k.x, k.y, k.r + 60)) { const im = this.rockImg(k); c.drawImage(im, k.x - im.size / 2, k.y - im.size / 2, im.size, im.size); }
     // contrails
     for (const p of w.planes) if (p.alive && inView(p.x, p.y, 300)) drawTrail(c, p, p.isPlayer ? p.trail : 'classic', t, p.isPlayer);
     // flares
@@ -146,7 +165,8 @@ export class Renderer {
       if ((p.inCloud && p !== me && !w.flash) || !shown(p)) continue;
       if (p === me && p.inCloud) { c.strokeStyle = INK; c.lineWidth = 2; c.setLineDash([4, 4]); c.beginPath(); c.arc(p.x, p.y, 24, 0, 7); c.stroke(); c.setLineDash([]); }
       if (p !== me) {
-        c.fillStyle = w.teamed ? shade(TEAM_COLORS[p.team], -0.3) : INK; c.fillText(p.name, p.x, p.y - 34);
+        c.fillStyle = p.ace ? '#a8321c' : w.teamed ? shade(TEAM_COLORS[p.team], -0.3) : INK; c.fillText(p.ace ? '✦ ' + p.name : p.name, p.x, p.y - 34);
+        if (p.ace) { c.strokeStyle = 'rgba(168,50,28,0.6)'; c.lineWidth = 2; c.setLineDash([5, 5]); c.beginPath(); c.arc(p.x, p.y, 28, t * 2, t * 2 + 6.283); c.stroke(); c.setLineDash([]); }
         if (p.hp < p.maxHp) { c.fillStyle = 'rgba(43,42,51,0.25)'; c.fillRect(p.x - 16, p.y + 26, 32, 4); c.fillStyle = p.hp < 35 ? '#e4572e' : '#2a9d8f'; c.fillRect(p.x - 16, p.y + 26, 32 * p.hp / p.maxHp, 4); }
       }
       if (w.aceId === p.id) { star(c, p.x, p.y - (p === me ? 30 : 46), 9, INK); star(c, p.x, p.y - (p === me ? 30 : 46), 7, '#ffd166'); }
@@ -213,6 +233,7 @@ export class Renderer {
       if (yb > ya) { if (sx > 0) c.fillRect(0, ya, sx, yb - ya); if (sx + px < CW) c.fillRect(sx + px, ya, CW - sx - px, yb - ya); }
       c.restore();
     }
+    if (w.canyon) { c.strokeStyle = 'rgba(236,190,150,0.55)'; c.lineWidth = 3; for (const k of w.rocks) if (inView(k.x, k.y, k.r + 10)) { c.beginPath(); c.arc(k.x - 4, k.y - 6, k.r * 0.92, 0, 7); c.stroke(); } } // spires stay faintly visible at night
     c.strokeStyle = 'rgba(255,138,107,0.85)'; c.lineWidth = 5; c.setLineDash([30, 20]); c.strokeRect(0, 0, w.size, w.size); c.setLineDash([]); // arena edge stays visible at night
     for (const L of this.lights) if (inView(L.x, L.y, 10)) { c.fillStyle = (L.ph * 10 | 0) % 3 ? '#ffd88a' : '#fff1c4'; c.globalAlpha = 0.55 + 0.25 * Math.sin(t * 1.3 + L.ph); c.beginPath(); c.arc(L.x, L.y, L.r, 0, 7); c.fill(); }
     c.globalAlpha = 1;
@@ -267,11 +288,12 @@ export class Renderer {
     const c = this.mc, s = this.mini.width, k = s / w.size; c.setTransform(1, 0, 0, 1, 0, 0);
     c.fillStyle = w.night ? 'rgba(38,44,74,0.94)' : 'rgba(243,230,200,0.92)'; c.fillRect(0, 0, s, s);
     c.fillStyle = w.night ? 'rgba(150,160,200,0.5)' : 'rgba(255,255,255,0.9)'; for (const cl of w.clouds) { c.beginPath(); c.arc(cl.x * k, cl.y * k, cl.r * k * 0.8, 0, 7); c.fill(); }
+    if (w.canyon) { c.fillStyle = w.night ? 'rgba(190,140,110,0.75)' : '#b8794a'; for (const q of w.rocks) { c.beginPath(); c.arc(q.x * k, q.y * k, Math.max(this.dpr, q.r * k), 0, 7); c.fill(); } }
     for (const b of w.blimps) if (b.alive) { c.fillStyle = TEAM_COLORS[b.team]; c.beginPath(); c.ellipse(b.x * k, b.y * k, 7 * this.dpr, 3 * this.dpr, b.a, 0, 7); c.fill(); }
     const r = 2 * this.dpr;
     for (const p of w.planes) {
       if (!p.alive || p === me || (p.inCloud && !w.flash) || (w.night && !(me && me.alive && Math.hypot(p.x - me.x, p.y - me.y) < w.youSee) && !w.lit(p))) continue;
-      c.fillStyle = w.teamed ? TEAM_COLORS[p.team] : w.aceId === p.id ? '#e9b949' : 'rgba(43,42,51,0.7)';
+      c.fillStyle = w.teamed ? TEAM_COLORS[p.team] : w.aceId === p.id ? '#e9b949' : p.ace ? '#c0392b' : 'rgba(43,42,51,0.7)';
       c.fillRect(p.x * k - r, p.y * k - r, r * 2, r * 2);
       if (w.aceId === p.id) { c.strokeStyle = '#e9b949'; c.lineWidth = this.dpr; c.beginPath(); c.arc(p.x * k, p.y * k, r * 2.6, 0, 7); c.stroke(); }
     }

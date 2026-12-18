@@ -1,4 +1,4 @@
-import { World, MODES, DIFFS, SKIES, WEATHER, FRAMES, P, TEAM_COLORS, TEAM_NAMES, angDiff } from './sim.js';
+import { World, MODES, DIFFS, SKIES, WEATHER, MAPS, FRAMES, P, TEAM_COLORS, TEAM_NAMES, angDiff } from './sim.js';
 import { Renderer } from './render.js';
 import { Sfx } from './audio.js';
 import { load, save, BADGES, unlockedLiveries, unlockedTrails, badgeFor, todayKey, dailyFor, dailyStreak, MISSIONS, missionOpen } from './meta.js';
@@ -25,7 +25,8 @@ function chips(el, obj, key, sub) {
     el.appendChild(b);
   }
 }
-const bestKey = () => `${S.mode}:${S.diff}:${S.sky}` + (S.weather !== 'clear' && WEATHER[S.weather] ? ':' + S.weather : '');
+const bestKey = () => `${S.mode}:${S.diff}:${S.sky}` + (S.weather !== 'clear' && WEATHER[S.weather] ? ':' + S.weather : '') + (S.map === 'canyon' ? ':canyon' : '');
+const extras = m => (m.weather !== 'clear' ? ' · ' + WEATHER[m.weather].name : '') + (m.map === 'canyon' ? ' · Canyon' : '');
 function bestLine() {
   const b = S.best[bestKey()]; const n = Object.keys(S.badges).length;
   $('bestLine').textContent = b ? `Best here: ${b.toLocaleString()}` : `${S.stats.kills} kills over ${S.stats.flights} flights`;
@@ -38,9 +39,10 @@ function showMenu() {
   chips($('diffs'), DIFFS, 'diff', (v, id) => ({ easy: 'mostly rookies', normal: 'mixed', hard: 'many aces' })[id]);
   chips($('skies'), SKIES, 'sky', v => `${v.bots} pilots`);
   chips($('weathers'), WEATHER, 'weather', v => v.sub);
+  chips($('maps'), MAPS, 'map', v => v.sub);
   bestLine();
-  { const D = dailyFor(todayKey()), done = S.daily[D.key] && S.daily[D.key].done; const st = dailyStreak(S.daily); $('dailyBtn').innerHTML = `★ Daily${done ? ' ✓' : ''}${st ? ` <span class="streak">🔥 ${st}-day streak</span>` : ''}<small>${D.goal.text} · ${MODES[D.mode].short} · ${DIFFS[D.diff].name}${D.weather !== 'clear' ? ' · ' + WEATHER[D.weather].name : ''}</small>`; }
-  { const n = MISSIONS.filter((m, i) => S.campaign[i]).length, nx = MISSIONS.findIndex((m, i) => !S.campaign[i]); $('campBtn').innerHTML = `✈ Campaign${n === MISSIONS.length ? ' ✓' : ''}<small>${nx < 0 ? 'all 7 missions flown' : `Mission ${nx + 1}/7: ${MISSIONS[nx].name}`}</small>`; }
+  { const D = dailyFor(todayKey()), done = S.daily[D.key] && S.daily[D.key].done; const st = dailyStreak(S.daily); $('dailyBtn').innerHTML = `★ Daily${done ? ' ✓' : ''}${st ? ` <span class="streak">🔥 ${st}-day streak</span>` : ''}<small>${D.goal.text} · ${MODES[D.mode].short} · ${DIFFS[D.diff].name}${extras(D)}</small>`; }
+  { const n = MISSIONS.filter((m, i) => S.campaign[i]).length, nx = MISSIONS.findIndex((m, i) => !S.campaign[i]); $('campBtn').innerHTML = `✈ Campaign${n === MISSIONS.length ? ' ✓' : ''}<small>${nx < 0 ? `all ${MISSIONS.length} missions flown` : `Mission ${nx + 1}/${MISSIONS.length}: ${MISSIONS[nx].name}`}</small>`; }
   if (!world) { world = new World({ mode: 'ffa', diff: 'normal', sky: 'light', noPlayer: true }); R.setWorld(world); me = null; R.follow(world.planes[0], 0, true); }
 }
 $('name').addEventListener('input', () => { S.name = $('name').value.trim().slice(0, 14); save(S); });
@@ -110,9 +112,9 @@ function toast(t, sub) { const el = $('toast'); el.innerHTML = t + (sub ? `<smal
 function start(daily, mission) {
   sfx.init();
   const D = daily ? dailyFor(todayKey()) : mission != null ? MISSIONS[mission] : null;
-  world = new World({ mode: D ? D.mode : S.mode, diff: D ? D.diff : S.diff, sky: D ? D.sky : S.sky, weather: D ? D.weather : S.weather, seed: D ? D.seed : undefined, name: S.name || 'You', livery: S.livery, trail: S.trail, color: S.color, frame: S.frame, startMissiles: mission != null ? MISSIONS[mission].missiles : 0 });
+  world = new World({ mode: D ? D.mode : S.mode, diff: D ? D.diff : S.diff, sky: D ? D.sky : S.sky, weather: D ? D.weather : S.weather, map: D ? D.map || 'open' : S.map, seed: D ? D.seed : undefined, name: S.name || 'You', livery: S.livery, trail: S.trail, color: S.color, frame: S.frame, startMissiles: mission != null ? MISSIONS[mission].missiles : 0 });
   me = world.player; R.setWorld(world); R.follow(me, 0, true);
-  flight = { peakRank: 99, newBadges: [], start: performance.now(), killedBy: null, deadAt: 0, daily: daily ? D : null, mission: mission ?? null, goal: D ? D.goal : null };
+  flight = { metAces: new Set(), peakRank: 99, newBadges: [], start: performance.now(), killedBy: null, deadAt: 0, daily: daily ? D : null, mission: mission ?? null, goal: D ? D.goal : null };
   S.stats.flights++; save(S);
   for (const id of ['menu', 'over', 'pause', 'hangar', 'badges', 'help', 'campaign']) $(id).classList.add('hidden');
   $('hud').classList.remove('hidden'); $('feed').innerHTML = '';
@@ -121,6 +123,7 @@ function start(daily, mission) {
   if (mission != null) showTip(`✈ Mission ${mission + 1}: ${D.name}<br><small>${D.brief}</small><br><b>${D.goal.text}</b>`, 6000);
   else if (D) showTip(`★ Daily challenge: <b>${D.goal.text}</b>`, 5000);
   else if (!S.seenHelp) { showTip((isTouch ? 'Drag anywhere to steer. Guns fire on their own.' : 'Point the mouse to steer, click to shoot.') + '<br>Shoot planes down to climb the board. Contrails refill boost.', 7000); S.seenHelp = true; save(S); }
+  else if (world.canyon) showTip('Canyon! Rock spires stop bullets and missiles, and clipping one hurts. Fly the gaps.' + (world.night ? '<br>Night too: the spires show as faint rims.' : ''), 4500);
   else if (world.night) showTip('Night! Enemies run dark. Firing or boosting lights you up for everyone, so pick your moment.', 4500);
   else if (world.storm) showTip('Storm! Gusts shove every plane, so lean into the arrow.<br>Lightning shows who is hiding in clouds.', 4500);
   else if (world.mode === 'blimp') showTip('Shoot the enemy blimp. Guard yours!', 3500);
@@ -138,7 +141,7 @@ function gameOver(kind) {
   S.stats.time += alive;
   const D = flight.daily, M = flight.mission, key = M != null ? 'mission:' + M : D ? 'daily:' + D.key : bestKey(), prev = S.best[key] || 0, sc = me.score; if (sc > prev) S.best[key] = sc;
   if (flight.goal && flight.goal.kind === 'win' && kind === 'round' && world.winner === me.team) goalDone();
-  let title = 'Shot down', sub = flight.killedBy ? `by ${flight.killedBy}` : '';
+  let title = 'Shot down', sub = flight.killedBy ? `by ${flight.killedBy}${flight.rock ? ' (into the rocks)' : ''}` : flight.rock ? 'hit the rocks' : '';
   if (kind === 'round') {
     const w = world.winner, won = w === me.team;
     title = w < 0 ? 'Draw' : won ? 'Victory!' : 'Defeat';
@@ -171,7 +174,7 @@ function buildCampaign() {
   const el = $('missionList'); el.innerHTML = '';
   MISSIONS.forEach((m, i) => {
     const open = missionOpen(S, i), done = !!S.campaign[i], b = document.createElement('button'); b.className = 'mission' + (done ? ' done' : '') + (open ? '' : ' locked');
-    b.innerHTML = `<b>${i + 1}. ${m.name} ${done ? '✓' : open ? '' : '🔒'}</b><span>${m.goal.text}</span><small>${MODES[m.mode].short} · ${DIFFS[m.diff].name} · ${SKIES[m.sky].name}${m.weather !== 'clear' ? ' · ' + WEATHER[m.weather].name : ''}</small>`;
+    b.innerHTML = `<b>${i + 1}. ${m.name} ${done ? '✓' : open ? '' : '🔒'}</b><span>${m.goal.text}</span><small>${MODES[m.mode].short} · ${DIFFS[m.diff].name} · ${SKIES[m.sky].name}${extras(m)}</small>`;
     b.onclick = () => { if (!open) return toast('Locked', `Finish ${MISSIONS[i - 1].name} first`); start(false, i); };
     el.appendChild(b);
   });
@@ -185,6 +188,7 @@ function checkBadges() {
   if (l.draftT >= 10) grant('draft'); if (l.cloudT >= 30) grant('cloud'); if (me.score >= 2000) grant('score2k');
   if (world.storm && l.kills >= 3) grant('storm'); if (l.boltKill) grant('boltkill'); if (world.night && l.kills >= 3) grant('owl');
   if (flight && flight.goal && goalMet(flight.goal, l)) { if (flight.mission != null ? !S.campaign[flight.mission] : !(S.daily[flight.daily.key] && S.daily[flight.daily.key].done)) goalDone(); }
+  if (l.namedKill) grant('named'); if (world.canyon && (l.canyonKills || 0) >= 3) grant('canyon');
   if (l.coolKills >= 5) grant('cool'); if (S.stats.kills >= 50) grant('vet'); if (l.pickups >= 15) grant('collect'); if (l.lowHpKill) grant('clutch');
 }
 
@@ -281,11 +285,14 @@ function handleEvents() {
       case 'kill': {
         const k = e.killer, v = e.victim, icon = e.kind === 'missile' ? '➶' : '✕';
         const nm = p => `<span style="color:${world.teamed ? TEAM_COLORS[p.team] : 'inherit'}">${esc(p === me ? 'You' : p.name)}</span>`;
-        if (k) feed(`${nm(k)} ${icon} ${nm(v)}${e.wasAce ? ' ★' : ''}`, k === me || v === me); else feed(`${nm(v)} went down`, v === me);
-        if (k === me) { R.marks = R.marks.filter(m => m.p !== v); R.marks.push({ x: v.x, y: v.y, t: 0.6, max: 0.6, kill: true }); killMsg(`SHOT DOWN ${esc(v.name)}`, '+' + e.pts + (e.kind === 'missile' ? ' · missile' : '')); buzz(35, 'kill'); R.floater(v.x, v.y - 20, '+' + e.pts, '#e4572e'); S.stats.kills++; if (e.kind === 'missile') S.stats.missiles++; S.stats.bestStreak = Math.max(S.stats.bestStreak, me.streak); save(S); if (e.wasAce) banner('ACE DOWN!', '+150'); }
-        if (v === me) { flight.killedBy = k ? k.name : null; flight.killer = k && k !== me ? k : null; buzz(120, 'dead'); S.stats.deaths++; save(S); if (world.teamed) { $('respawn').classList.remove('hidden'); } }
+        if (k) feed(`${nm(k)} ${e.kind === 'rock' ? '⛰' : icon} ${nm(v)}${e.wasAce ? ' ★' : ''}${e.named ? ' ✦' : ''}`, k === me || v === me); else feed(`${nm(v)} ${e.kind === 'rock' ? 'hit the rocks' : 'went down'}`, v === me);
+        if (k === me) { R.marks = R.marks.filter(m => m.p !== v); R.marks.push({ x: v.x, y: v.y, t: 0.6, max: 0.6, kill: true }); killMsg(`SHOT DOWN ${esc(v.name)}`, '+' + e.pts + (e.kind === 'missile' ? ' · missile' : '')); buzz(35, 'kill'); R.floater(v.x, v.y - 20, '+' + e.pts, '#e4572e'); S.stats.kills++; if (e.kind === 'missile') S.stats.missiles++; S.stats.bestStreak = Math.max(S.stats.bestStreak, me.streak); save(S); if (e.named) banner('NAMED ACE DOWN ✦', `${esc(e.named.name)} · +200`); else if (e.wasAce) banner('ACE DOWN!', '+150'); }
+        if (v === me) { flight.rock = e.kind === 'rock'; flight.killedBy = k ? k.name : null; flight.killer = k && k !== me ? k : null; buzz(120, 'dead'); S.stats.deaths++; save(S); if (world.teamed) { $('respawn').classList.remove('hidden'); } }
         break;
       }
+      case 'namedAce': feed(`✦ Named ace aloft: <b>${esc(e.p.name)}</b>, ${e.p.ace.sub}`); break;
+      case 'rock': if (near(e.x, e.y)) R.burst(e.x, e.y, 6, ['#c98c5c', '#e7c497', '#8a5a3a'], 90, 0.6, 'smoke'); if (e.p === me) { R.shake = Math.min(1, R.shake + 0.45); R.floater(me.x, me.y - 36, 'ROCKS!', '#a8321c'); buzz(50, 'rock'); } break;
+      case 'chip': if (near(e.x, e.y, 520) && R.parts.length < 500) R.burst(e.x, e.y, 2, ['#c98c5c', '#e7c497'], 70, 0.35); break;
       case 'assist': if (e.p === me) R.floater(me.x, me.y - 40, '+40 assist', '#2a9d8f'); break;
       case 'streak': if (e.p === me) { const n = e.n; banner(STREAK_NAMES[n] || (n >= 10 ? n + ' STREAK!' : STREAK_NAMES[Math.max(...Object.keys(STREAK_NAMES).map(Number).filter(x => x <= n))]), `×${(1 + 0.25 * Math.min(n - 1, 8)).toFixed(2)} score`); sfx.streak(n); } else if (e.n === 5 || e.n === 10) feed(`${esc(e.p.name)} is on a ${e.n}-streak!`); break;
       case 'ace': if (e.p === me) { banner('YOU ARE THE ACE ★', 'everyone is hunting you'); } else if (world.t > 5) feed(`★ ${esc(e.p.name)} is the new ace`); break;
@@ -328,6 +335,7 @@ function hud() {
   }
   if (!me.alive && world.teamed && !world.over) { $('respawn').textContent = (flight.killer ? `Shot down by ${flight.killer.name} · ` : '') + `back in ${Math.ceil(me.respawnT)}…`; $('respawn').classList.remove('hidden'); } else if (world.teamed || me.alive) $('respawn').classList.add('hidden');
   if (me.alive) flight.killer = null;
+  if (me.alive) for (const p of world.planes) if (p.ace && p.alive && !flight.metAces.has(p.id) && Math.hypot(p.x - me.x, p.y - me.y) < 650 && world.seen(p, Math.hypot(p.x - me.x, p.y - me.y), me)) { flight.metAces.add(p.id); banner(`✦ ${esc(p.name.toUpperCase())}`, p.ace.sub); }
   const lf = me.missiles > 0 && me.lockOn ? Math.min(1, me.lockT / P.lockTime) : 0; $('btnMissile').style.setProperty('--lock', (lf * 360) + 'deg');
   if (me.alive && !me.ctl._wasAlive) $('respawn').classList.add('hidden');
 }

@@ -8,7 +8,7 @@ for (const [i, m] of MISSIONS.entries()) {
   if (only && !only.includes(i + 1)) continue;
   let lives = 0, ok = 0, rounds = 0, wins = 0;
   for (let t = 0; t < N; t++) {
-    const w = new World({ mode: m.mode, diff: m.diff, sky: m.sky, weather: m.weather, seed: m.seed * 31 + t + +(process.env.SEED_OFF ?? 0), noPlayer: true });
+    const w = new World({ mode: m.mode, diff: m.diff, sky: m.sky, weather: m.weather, map: m.map, seed: m.seed * 31 + t + +(process.env.SEED_OFF ?? 0), noPlayer: true });
     const pr = w.planes.find(q => q.team <= 0); pr.skill = +(process.env.PROBE_SKILL ?? 3); pr.startMissiles = m.missiles || 0; pr.missiles = pr.startMissiles; let cur = pr.life, got = false;
     for (let k = 0; k < 330 * 60 && !w.over; k++) {
       w.step(1 / 60); w.events.length = 0;

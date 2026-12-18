@@ -29,6 +29,16 @@ export const FRAMES = {
   glider: { name: 'Glider', sub: 'tighter turns, slower, tougher', spd: 0.95, turn: 1.04, hp: 105, dmg: 0.92 },
   jet: { name: 'Jet', sub: 'faster, wider turns, hits harder', spd: 1.08, turn: 0.98, hp: 95, dmg: 1.12 },
 }; // at night a plane is seen past `see` px only while its guns or boost are lit
+export const MAPS = { open: { name: 'Open sky', sub: 'farmland, nothing to hit' }, canyon: { name: 'Canyon', sub: 'rock spires stop bullets' } };
+export const ROCK = { dmg: 30, cd: 0.6 }; // hitting a spire: damage, bounce, and a short grace before it can hurt again
+// Named aces: one per Free-for-all round on Normal and Hard (two on Hard Swarm). Same Ace skill, each with a flying style.
+export const ACES = [
+  { id: 'hammer', name: 'Hammerhead', sub: 'loves a head-on pass', frame: 'glider', livery: 'shark' },
+  { id: 'wisp', name: 'Wisp', sub: 'strikes out of the clouds', frame: 'dart', livery: 'storm' },
+  { id: 'kingfisher', name: 'Kingfisher', sub: 'locks missiles from long range', frame: 'jet', livery: 'checker', color: '#2a9d8f' },
+  { id: 'vesper', name: 'Vesper', sub: 'dives in fast, then climbs away', frame: 'jet', livery: 'midnight' },
+  { id: 'magpie', name: 'Magpie', sub: 'hunts whoever leads the board', frame: 'dart', livery: 'sunburst' },
+];
 export const P = {
   cruise: 300, boost: 430, slow: 205, accel: 230, turn: 2.7, hp: 100,
   energyDrain: 30, energyRegen: 11, draftRegen: 36, draftSpeed: 70,
@@ -52,15 +62,18 @@ export class World {
     this.weather = WEATHER[opts.weather] ? opts.weather : 'clear'; this.storm = this.weather === 'storm'; this.night = this.weather === 'night'; this.youSee = NIGHT.youSee[opts.diff] || NIGHT.see;
     this.gust = { a: 0, s: 0, phase: 'calm', t: 0, warn: 0 }; this.flash = 0; this.nextBolt = 0;
     this.mode = opts.mode || 'ffa'; this.diff = opts.diff || 'normal'; this.sky = opts.sky || 'busy';
-    this.R = rng(opts.seed ?? (Math.random() * 1e9) | 0);
+    this.seed = opts.seed ?? (Math.random() * 1e9) | 0; this.R = rng(this.seed);
+    this.map = MAPS[opts.map] ? opts.map : 'open'; this.canyon = this.map === 'canyon'; this.rocks = []; this.rockGrid = new Map();
     const sky = SKIES[this.sky]; this.size = opts.size || sky.size; this.t = 0; this.stepN = 0; this.nextId = 1;
     this.planes = []; this.bullets = []; this.missiles = []; this.flares = []; this.pickups = []; this.clouds = []; this.blimps = []; this.events = [];
     this.teamScore = [0, 0]; this.aceId = 0; this.over = false; this.winner = -1;
     this.timeLeft = MODES[this.mode].time || 0;
     this.wind = { a: this.R() * Math.PI * 2, s: 10 + this.R() * 8 };
     this.teamed = this.mode !== 'ffa';
-    this.makeClouds(); this.makePickups(Math.round(sky.bots * 0.75));
+    this.makeClouds();
     if (this.mode === 'blimp') this.makeBlimps();
+    if (this.canyon) this.makeRocks();
+    this.makePickups(Math.round(sky.bots * 0.75));
     const nBots = opts.bots ?? sky.bots, mix = DIFFS[this.diff].mix;
     const names = NAMES.slice(); for (let i = names.length - 1; i > 0; i--) { const j = (this.R() * (i + 1)) | 0;[names[i], names[j]] = [names[j], names[i]]; }
     this.player = null;
@@ -74,7 +87,7 @@ export class World {
       const fr = opts.frames ? opts.frames[i % opts.frames.length] : ['dart', 'jet', 'dart', 'glider'][ti % 4];
       this.addPlane({ frame: fr, name: names[i % names.length] + (i >= names.length ? ' ' + (1 + (i / names.length | 0)) : ''), skill, team, color: this.teamed ? TEAM_COLORS[team] : BOT_COLORS[i % BOT_COLORS.length] });
     }
-    // a team world has player + bots: balance team sizes (player counts for team 0)
+    this.makeNamedAces(opts);
     for (const p of this.planes) this.spawn(p, true);
     this.assignRoles();
   }
@@ -87,10 +100,54 @@ export class World {
       this.clouds.push(c);
     }
   }
+  makeNamedAces(opts) {
+    const n = opts.namedAces ?? (this.mode === 'ffa' && this.diff !== 'easy' ? (this.diff === 'hard' && this.sky === 'swarm' ? 2 : 1) : 0);
+    if (!n) return; const R = rng(this.seed ^ 0x5eed), bots = this.planes.filter(p => !p.isPlayer); if (!bots.length) return;
+    const pool = ACES.slice(); for (let i = pool.length - 1; i > 0; i--) { const j = (R() * (i + 1)) | 0;[pool[i], pool[j]] = [pool[j], pool[i]]; }
+    if (opts.aceStyle) { const k = pool.findIndex(a => a.id === opts.aceStyle); if (k > 0) pool.unshift(pool.splice(k, 1)[0]); }
+    for (let i = 0; i < Math.min(n, bots.length); i++) {
+      const A = pool[i], p = bots[(bots.length - 1 - i * 7) % bots.length]; // stable pick from the back of the list
+      p.ace = A; p.name = A.name; p.skill = 2; p.livery = A.livery; if (A.color) p.color = A.color;
+      p.frame = A.frame; p.F = FRAMES[A.frame]; p.maxHp = p.F.hp; p.hp = p.maxHp; p.startMissiles = A.id === 'kingfisher' ? 1 : 0;
+      this.emit({ type: 'namedAce', p });
+    }
+  }
+  // Canyon: ridges of rock spires with gaps to fly through. Team maps are point-mirrored so neither side gets the easier ground.
+  makeRocks() {
+    const s = this.size, mir = this.teamed, ridges = Math.round(s * s / 2.3e6 / (mir ? 2 : 1));
+    const clearOf = (x, y, r) => {
+      if (x < r + 280 || y < r + 280 || x > s - r - 280 || y > s - r - 280) return false;
+      for (const b of this.blimps) if (Math.hypot(x - b.cx, y - b.cy) < r + 620) return false;
+      for (const k of this.rocks) if (Math.hypot(x - k.x, y - k.y) < (r + k.r) * 0.55) return false;
+      return true;
+    };
+    const add = (x, y, r) => { if (!clearOf(x, y, r)) return; this.rocks.push({ x, y, r, seed: (this.R() * 1e9) | 0 }); if (mir) { const mx = s - x, my = s - y; if (Math.hypot(mx - x, my - y) > r * 2.2) this.rocks.push({ x: mx, y: my, r, seed: (this.R() * 1e9) | 0 }); } };
+    for (let i = 0; i < ridges; i++) {
+      let x = this.R() * s, y = this.R() * s, a = this.R() * 6.283; const k = 3 + ((this.R() * 5) | 0);
+      for (let j = 0; j < k; j++) { const r = 55 + this.R() * 85; add(x, y, r); const gap = this.R() < 0.3 ? 150 + this.R() * 60 : 0; x += Math.cos(a) * (r * 1.3 + gap); y += Math.sin(a) * (r * 1.3 + gap); a += (this.R() - 0.5) * 0.9; }
+    }
+    for (let i = 0; i < ridges; i++) add(this.R() * s, this.R() * s, 40 + this.R() * 40); // lone spires
+    for (const k of this.rocks) { const c0 = Math.floor((k.x - k.r - 60) / 400), c1 = Math.floor((k.x + k.r + 60) / 400), r0 = Math.floor((k.y - k.r - 60) / 400), r1 = Math.floor((k.y + k.r + 60) / 400);
+      for (let cx = c0; cx <= c1; cx++) for (let cy = r0; cy <= r1; cy++) { const key = cx * 4096 + cy; let l = this.rockGrid.get(key); if (!l) this.rockGrid.set(key, l = []); l.push(k); } }
+  }
+  rockAt(x, y, pad = 0) {
+    const l = this.rockGrid.get(Math.floor(x / 400) * 4096 + Math.floor(y / 400)); if (!l) return null;
+    for (const k of l) { const dx = x - k.x, dy = y - k.y, rr = k.r + pad; if (dx * dx + dy * dy < rr * rr) return k; }
+    return null;
+  }
+  rocksNear(x, y, R) { const out = new Set(); for (let cx = Math.floor((x - R) / 400); cx <= Math.floor((x + R) / 400); cx++) for (let cy = Math.floor((y - R) / 400); cy <= Math.floor((y + R) / 400); cy++) { const l = this.rockGrid.get(cx * 4096 + cy); if (l) for (const k of l) out.add(k); } return out; }
+  // first rock a segment from (x,y) along angle a for length L (fattened by pad) runs into, or null
+  rayRock(x, y, a, L, pad, near) {
+    const ux = Math.cos(a), uy = Math.sin(a); let best = null, bt = L;
+    for (const k of near || this.rocksNear(x + ux * L / 2, y + uy * L / 2, L / 2 + 200)) { const dx = k.x - x, dy = k.y - y, t = dx * ux + dy * uy; if (t < -k.r || t > bt + k.r) continue; const tc = Math.max(0, Math.min(L, t)), ex = dx - ux * tc, ey = dy - uy * tc; if (ex * ex + ey * ey < (k.r + pad) ** 2 && tc < bt) { bt = tc; best = k; } }
+    return best;
+  }
+  clearShot(p, q) { if (!this.canyon) return true; const dx = q.x - p.x, dy = q.y - p.y; return !this.rayRock(p.x, p.y, Math.atan2(dy, dx), Math.hypot(dx, dy), 4); }
   makePickups(n) { for (let i = 0; i < n; i++) { const p = { x: 0, y: 0, kind: 'missile', live: true, t: 0, id: i }; this.placePickup(p); this.pickups.push(p); } }
   placePickup(p) {
     const r = this.R(); p.kind = r < 0.36 ? 'missile' : r < 0.6 ? 'flare' : r < 0.86 ? 'repair' : 'star';
     p.x = 200 + this.R() * (this.size - 400); p.y = 200 + this.R() * (this.size - 400); p.live = true;
+    for (let i = 0; i < 12 && this.canyon && this.rockAt(p.x, p.y, 50); i++) { p.x = 200 + this.R() * (this.size - 400); p.y = 200 + this.R() * (this.size - 400); }
   }
   makeBlimps() {
     for (let t = 0; t < 2; t++) {
@@ -120,15 +177,17 @@ export class World {
       else if (this.teamed) { x = (p.team ? 0.62 + this.R() * 0.3 : 0.08 + this.R() * 0.3) * this.size; y = (0.1 + this.R() * 0.8) * this.size; }
       else { x = 300 + this.R() * (this.size - 600); y = 300 + this.R() * (this.size - 600); }
       x = clamp(x, 200, this.size - 200); y = clamp(y, 200, this.size - 200);
+      if (this.canyon && this.rockAt(x, y, 160) && k < 9) continue;
       let nd = 1e9; for (const q of this.planes) if (q !== p && q.alive && this.enemies(p, q)) nd = Math.min(nd, Math.hypot(q.x - x, q.y - y));
       if (nd > bd) { bd = nd; best = [x, y]; }
     }
+    if (!best) best = [this.size / 2, this.size / 2];
     p.x = best[0]; p.y = best[1]; p.a = Math.atan2(this.size / 2 - p.y, this.size / 2 - p.x) + (this.R() - 0.5);
     p.spd = P.cruise * p.F.spd; p.hp = p.maxHp; p.energy = 100; p.heat = 0; p.overheated = false; p.missiles = p.startMissiles || 0; p.flares = P.startFlares;
     p.alive = true; p.invuln = first ? 3 : P.invuln; p.streak = 0; p.trailPts = []; p.hitters.clear(); p.lockT = 0; p.lockOn = null; p.locked = false;
     p.ai.mode = 'roam'; p.ai.target = null; p.ai.next = this.t + 0.2;
     if (!this.teamed) { p.score = 0; p.kills = 0; }
-    p.life = { t0: this.t, kills: 0, bestStreak: 0, draftT: 0, cloudT: 0, pickups: 0, missileKills: 0, overheated: false, aceT: 0, flareSaves: 0, blimpDmg: 0, lowHpKill: false, coolKills: 0, aceKill: false };
+    p.life = { t0: this.t, kills: 0, bestStreak: 0, draftT: 0, cloudT: 0, pickups: 0, missileKills: 0, overheated: false, aceT: 0, flareSaves: 0, blimpDmg: 0, lowHpKill: false, coolKills: 0, aceKill: false, namedKill: null, rockHits: 0 };
   }
   enemies(a, b) { return a !== b && (!this.teamed || a.team !== b.team); }
   lit(q) { return q.boosting || this.t - (q.shotT ?? -99) < NIGHT.litFor; }
@@ -178,6 +237,7 @@ export class World {
     p.spd += clamp(tgt - p.spd, -P.accel * dt * 1.3, P.accel * dt);
     p.a += turn * turnRate(p.spd, F) * dt;
     p.vx = Math.cos(p.a) * p.spd; p.vy = Math.sin(p.a) * p.spd; p.x += p.vx * dt; p.y += p.vy * dt;
+    if (this.canyon) { const k = this.rockAt(p.x, p.y, P.radius); if (k) this.hitRock(p, k); }
     if (wantBoost) p.energy = Math.max(0, p.energy - P.energyDrain * dt); else p.energy = Math.min(100, p.energy + P.energyRegen * dt);
     if (p.drafting) { p.energy = Math.min(100, p.energy + P.draftRegen * dt); p.life.draftT += dt; }
     if (p.inCloud) p.life.cloudT += dt;
@@ -196,6 +256,18 @@ export class World {
     // contrail
     p.trailT -= dt; if (p.trailT <= 0) { p.trailT = 0.05; p.trailPts.push({ x: p.x - Math.cos(p.a) * 14, y: p.y - Math.sin(p.a) * 14, t: this.t, b: p.boosting }); if (p.trailPts.length > 26) p.trailPts.shift(); }
   }
+  hitRock(p, k) {
+    const dx = p.x - k.x, dy = p.y - k.y, d = Math.hypot(dx, dy) || 1, nx = dx / d, ny = dy / d;
+    p.x = k.x + nx * (k.r + P.radius + 1); p.y = k.y + ny * (k.r + P.radius + 1);
+    const vn = Math.cos(p.a) * nx + Math.sin(p.a) * ny; if (vn < 0) p.a = Math.atan2(Math.sin(p.a) - 2 * vn * ny, Math.cos(p.a) - 2 * vn * nx);
+    p.spd = Math.max(P.slow * p.F.spd, p.spd * 0.6);
+    if (this.t < (p.rockT ?? -9)) return; p.rockT = this.t + ROCK.cd; if (p.life) p.life.rockHits++;
+    let src = null, st = this.t - 4; for (const [id, t] of p.hitters) if (t > st) { st = t; src = id; } // the last pilot to hit you gets the credit
+    src = src ? this.planes.find(q => q.id === src && q.alive) || null : null;
+    this.emit({ type: 'rock', p, x: p.x - nx * P.radius, y: p.y - ny * P.radius });
+    if (p.invuln > 0) return; p.hp -= ROCK.dmg; p.lastDmgT = this.t; this.emit({ type: 'hit', p, src: null, dmg: ROCK.dmg, kind: 'rock' });
+    if (p.hp <= 0) this.kill(p, src, 'rock');
+  }
   shoot(p) {
     if (p.invuln > 0) p.invuln = 0;
     p.fireCd = P.fireInt; p.shotT = this.t; p.heat += P.heatShot; p.shots = (p.shots || 0) + 1;
@@ -210,6 +282,7 @@ export class World {
     for (const q of this.planes) {
       if (!q.alive || !this.enemies(p, q) || q.inCloud || q.invuln > 0) continue;
       const dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy); if (d > P.lockRange || !this.seen(q, d, p)) continue;
+      if (this.canyon && this.rayRock(p.x, p.y, Math.atan2(dy, dx), d, 0)) continue;
       const off = Math.abs(angDiff(Math.atan2(dy, dx), p.a)); if (off > P.lockCone) continue;
       const sc = d + off * 600; if (sc < bd) { bd = sc; best = q; }
     }
@@ -272,7 +345,7 @@ export class World {
     let pts = 0;
     if (k && k !== v && k.alive !== undefined) {
       k.kills++; k.totalKills = (k.totalKills || 0) + 1; k.streak++; k.bestStreak = Math.max(k.bestStreak, k.streak);
-      pts = Math.round(100 * (1 + 0.25 * Math.min(k.streak - 1, 8))) + (wasAce ? 150 : 0);
+      pts = Math.round(100 * (1 + 0.25 * Math.min(k.streak - 1, 8))) + (wasAce ? 150 : 0) + (v.ace ? 200 : 0);
       k.score += pts;
       if (k.life) {
         k.life.kills++; k.life.bestStreak = Math.max(k.life.bestStreak, k.streak);
@@ -281,12 +354,14 @@ export class World {
         if (this.storm && this.t - (this.lastBoltT ?? -99) < 3) k.life.boltKill = true;
         if (!k.life.overheated) k.life.coolKills++;
         if (wasAce) k.life.aceKill = true;
+        if (v.ace) k.life.namedKill = v.ace.id;
+        if (this.canyon) k.life.canyonKills = (k.life.canyonKills || 0) + 1;
       }
       if (this.teamed) this.teamScore[k.team]++;
       if (k.streak >= 2) this.emit({ type: 'streak', p: k, n: k.streak });
       for (const [id, t] of v.hitters) { if (id === k.id || this.t - t > P.assistWindow) continue; const a = this.planes.find(q => q.id === id); if (a && a.alive) { a.score += 40; this.emit({ type: 'assist', p: a, v }); } }
     }
-    this.emit({ type: 'kill', killer: k, victim: v, kind, pts, wasAce });
+    this.emit({ type: 'kill', killer: k, victim: v, kind, pts, wasAce, named: v.ace || null });
     if (v.isPlayer && !this.teamed) { this.emit({ type: 'playerDead', p: v, killer: k }); v.respawnT = 0; }
     else v.respawnT = v.isPlayer ? 3 : 2.5 + this.R() * 2.5;
   }
@@ -294,6 +369,7 @@ export class World {
     const out = [];
     for (const b of this.bullets) {
       b.x += b.vx * dt; b.y += b.vy * dt; b.life -= dt; if (this.gust.s > 0) { b.x += Math.cos(this.gust.a) * this.gust.s * 0.5 * dt; b.y += Math.sin(this.gust.a) * this.gust.s * 0.5 * dt; } if (b.life <= 0) continue;
+      if (this.canyon && this.rockAt(b.x, b.y)) { this.emit({ type: 'chip', x: b.x, y: b.y }); continue; }
       let hit = false;
       for (const q of this.planes) {
         if (!q.alive || q === b.owner) continue; if (this.teamed ? q.team === b.team : false) continue;
@@ -314,6 +390,7 @@ export class World {
       if (m.target) { const want = Math.atan2(m.target.y - m.y, m.target.x - m.x); m.a += clamp(angDiff(want, m.a), -P.missileTurn * dt, P.missileTurn * dt); }
       m.spd = Math.min(P.missileSpd, m.spd + 500 * dt);
       m.x += Math.cos(m.a) * m.spd * dt; m.y += Math.sin(m.a) * m.spd * dt;
+      if (this.canyon && this.rockAt(m.x, m.y)) { this.emit({ type: 'explode', x: m.x, y: m.y, small: true }); continue; }
       let hit = false;
       if (m.target && m.target.isFlare) { if (Math.hypot(m.target.x - m.x, m.target.y - m.y) < 24) { hit = true; this.emit({ type: 'explode', x: m.x, y: m.y, small: true }); } }
       if (!hit) for (const q of this.planes) {
@@ -421,8 +498,12 @@ export class World {
         c.heading = aimA + ai.err;
         if (isB && d < 260) c.heading = aimA + 1.2; // don't ram the blimp
         const range = isB ? 650 : sk.fireRange, cone = isB ? 0.25 : sk.cone + 9 / Math.max(d, 60);
-        c.fire = d < range && off < cone && p.heat < sk.heatCap && !p.overheated;
+        c.fire = d < range && off < cone && p.heat < sk.heatCap && !p.overheated && (!this.canyon || ((this.stepN + p.id) % 4 ? ai.clear !== false : (ai.clear = this.clearShot(p, t))));
         c.boost = ai.boost && d > 480 && p.energy > 30;
+        const st = p.ace && p.ace.id;
+        if (st === 'vesper') { c.boost = d > 300 && off < 0.5 && p.energy > 25; if (d < 110 && off > 1.2 && p.energy > 40) { ai.mode = 'extend'; ai.extA = p.a; ai.extT = 1.1; ai.circleT = 0; } }
+        else if (st === 'wisp' && d > 380) c.boost = p.energy > 20;
+        else if (st === 'hammer' && !isB && t.ai && Math.abs(angDiff(Math.atan2(-dy, -dx), t.a)) < 0.6) { c.fire = c.fire || (d < 860 && off < 0.12 && !p.overheated); c.boost = false; }
         // stuck circling? good pilots extend out and come back nose-on
         if (!isB && d < 500 && off > 0.7) ai.circleT = (ai.circleT || 0) + dt; else ai.circleT = Math.max(0, (ai.circleT || 0) - dt * 2);
         const lim = [99, 5, 8, 5][p.skill];
@@ -430,13 +511,29 @@ export class World {
         c.brake = !isB && p.skill > 0 && (p.skill === 2 ? d < 300 && off > 0.7 : d < 240 && off > 0.9);
         // throttle discipline: hang back at gun range instead of overrunning the target
         if (!isB && p.skill > 0 && off < 0.6 && d < (p.skill === 2 ? 150 : p.skill === 3 ? 140 : 230)) { c.brake = true; c.boost = false; } // tighten the turn when overshooting
+        if (st === 'kingfisher' && !isB && d < 380 && off < 0.5 && p.missiles > 0 && !p.locked) { c.brake = true; c.boost = false; } // hang back for the lock
         if (p.locked && ai.missileOk && p.lockOn === t) { c.missile = true; ai.missileOk = false; }
       }
     } else {
       if (!ai.wp || Math.hypot(ai.wp.x - p.x, ai.wp.y - p.y) < 80 || (ai.wp.kind && !ai.wp.live) || (ai.wp.follow && this.t > (ai.wpT || 0))) { ai.wp = this.pickWaypoint(p); ai.wpT = this.t + 0.8; }
       c.heading = Math.atan2(ai.wp.y - p.y, ai.wp.x - p.x);
     }
+    if (this.canyon) this.avoidRocks(p, c);
     if (p.x < 220 || p.y < 220 || p.x > s - 220 || p.y > s - 220) { const home = Math.atan2(s / 2 - p.y, s / 2 - p.x); if (c.heading == null || Math.abs(angDiff(home, c.heading)) > 1.4) { c.heading = home; c.turn = 0; } }
+  }
+  // look ahead along the wanted heading; if a spire is in the way, take the nearest clear heading instead
+  avoidRocks(p, c) {
+    const want = c.heading != null ? c.heading : p.a + c.turn * 0.9, L = 90 + p.spd * 0.7, near = this.rocksNear(p.x, p.y, L + 160);
+    if (!near.size) return;
+    // hugging a wall: slide along it, away from the face
+    for (const k of near) { const dx = p.x - k.x, dy = p.y - k.y, d = Math.hypot(dx, dy); if (d - k.r > 75) continue; const out = Math.atan2(dy, dx); if (Math.abs(angDiff(out, p.a)) < 1.6) continue;
+      const tan = out + Math.sign(angDiff(p.a, out) || 1) * 1.45; c.heading = Math.abs(angDiff(want, out)) < 1.4 ? want : tan; c.turn = 0; c.brake = d - k.r < 45; c.boost = false; return; }
+    if (!this.rayRock(p.x, p.y, want, L, 44, near) && !this.rayRock(p.x, p.y, p.a, L * 0.6, 36, near)) return;
+    const side = p.ai.avoidSide || 1;
+    for (let i = 1; i <= 7; i++) for (const sg of [side, -side]) {
+      const h = want + sg * i * 0.3; if (!this.rayRock(p.x, p.y, h, L, 44, near)) { p.ai.avoidSide = sg; c.heading = h; c.turn = 0; if (i > 3) { c.brake = true; c.boost = false; } return; }
+    }
+    const k = this.rayRock(p.x, p.y, p.a, L, 30, near); if (k) { c.heading = Math.atan2(p.y - k.y, p.x - k.x); c.turn = 0; c.brake = true; c.boost = false; }
   }
   decide(p, sk, inc, incD) {
     const ai = p.ai; ai.next = this.t + sk.react * (0.7 + this.R() * 0.6);
@@ -452,7 +549,8 @@ export class World {
     }
     if (tail && p.energy > 25 && this.t > (ai.breakCd || 0) && this.R() < sk.jink * (p.hp < p.maxHp * 0.95 ? 1 : 0.5)) { ai.breakCd = this.t + 3; p.energy -= 25; ai.mode = 'jink'; ai.threat = tail; ai.jinkT = 0.5 + this.R() * 0.5; return; }
     // break off when hurt
-    if (p.hp < p.maxHp * sk.breakHp) {
+    const st = p.ace && p.ace.id;
+    if (p.hp < p.maxHp * (st === 'hammer' ? 0.08 : sk.breakHp)) {
       ai.mode = 'break'; ai.threat = this.nearestEnemy(p, 900); ai.wp = null;
       let bd = 1300; for (const k of this.pickups) if (k.live && k.kind === 'repair') { const d = Math.hypot(k.x - p.x, k.y - p.y); if (d < bd) { bd = d; ai.wp = k; } }
       return;
@@ -463,9 +561,13 @@ export class World {
     for (const q of this.planes) {
       if (!q.alive || !this.enemies(p, q)) continue;
       const dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy);
-      if (d > sk.sight || (q.inCloud && d > 200 && !this.flash) || !this.seen(q, d, p)) continue;
+      const hunt = st === 'magpie' && q.id === this.aceId;
+      if (d > (hunt ? 2600 : sk.sight) || (q.inCloud && d > 200 && !this.flash) || !this.seen(q, d, p)) continue;
+      if (st === 'wisp' && d > 650 && q !== ai.target) continue; // waits in cloud for someone to come close
       const off = Math.abs(angDiff(Math.atan2(dy, dx), p.a)), facing = Math.abs(angDiff(Math.atan2(-dy, -dx), q.a)) < 0.5;
       let sc = d + off * 260 + (facing ? [0, 150, 150, 150][p.skill] : 0) - (this.aceId === q.id ? 220 : 0) - (q.hp < 40 ? 160 : 0) + (q.invuln > 0 ? 600 : 0) - (q === ai.target ? 180 : 0) - (q.isPlayer ? [0, 20, 50, 20][p.skill] : 0);
+      if (st === 'hammer' && facing) sc -= 320;
+      if (hunt) sc -= 900;
       if (p.skill === 2) { // aces third-party: prefer pilots busy with someone else, avoid crowds
         if (q.ai && q.ai.target && q.ai.target !== p) sc -= 200;
         let crowd = 0; for (const o of this.planes) if (o !== q && o.alive && this.enemies(p, o) && Math.abs(o.x - q.x) < 350 && Math.abs(o.y - q.y) < 350) crowd++;
@@ -489,6 +591,7 @@ export class World {
   }
   nearestEnemy(p, max) { let b = null, bd = max; for (const q of this.planes) { if (!q.alive || !this.enemies(p, q)) continue; const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < bd) { bd = d; b = q; } } return b; }
   pickWaypoint(p) {
+    if (p.ace && p.ace.id === 'wisp' && this.clouds.length && !(p.hp < p.maxHp * 0.6 && this.R() < 0.5)) { let bc = null, bcd = 1e9; for (const cl of this.clouds) { const d = Math.hypot(cl.x - p.x, cl.y - p.y); if (d > 150 && d < bcd && cl.x > 300 && cl.y > 300 && cl.x < this.size - 300 && cl.y < this.size - 300) { bcd = d; bc = cl; } } if (bc) return { x: bc.x, y: bc.y, follow: true }; }
     let best = null, bd = 1500;
     for (const k of this.pickups) { if (!k.live) continue; if (k.kind === 'missile' && p.missiles >= P.maxMissiles) continue; if (k.kind === 'repair' && p.hp > 80) continue; const d = Math.hypot(k.x - p.x, k.y - p.y); if (d < bd) { bd = d; best = k; } }
     if (best && this.R() < 0.75) return best;
@@ -502,7 +605,9 @@ export class World {
       let bw = null, bd2 = 2200; for (const q of this.planes) if (q !== p && q.alive && q.team === p.team) { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d > 250 && d < bd2) { bd2 = d; bw = q; } }
       if (bw) return { x: bw.x - Math.cos(bw.a) * 200, y: bw.y - Math.sin(bw.a) * 200, follow: true };
     }
-    return { x: 300 + this.R() * (this.size - 600), y: 300 + this.R() * (this.size - 600) };
+    let x = 300 + this.R() * (this.size - 600), y = 300 + this.R() * (this.size - 600);
+    for (let i = 0; i < 8 && this.canyon && this.rockAt(x, y, 120); i++) { x = 300 + this.R() * (this.size - 600); y = 300 + this.R() * (this.size - 600); }
+    return { x, y };
   }
   assignRoles() { // blimp: per team 2 of 5 attack, 2 defend, 1 escorts an attacker
     if (this.mode !== 'blimp') return; const n = [0, 0];
