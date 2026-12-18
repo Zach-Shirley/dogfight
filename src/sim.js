@@ -107,9 +107,9 @@ export class World {
     if (opts.aceStyle) { const k = pool.findIndex(a => a.id === opts.aceStyle); if (k > 0) pool.unshift(pool.splice(k, 1)[0]); }
     for (let i = 0; i < Math.min(n, bots.length); i++) {
       const A = pool[i], p = bots[(bots.length - 1 - i * 7) % bots.length]; // stable pick from the back of the list
-      p.ace = A; p.name = A.name; p.skill = 2; p.livery = A.livery; if (A.color) p.color = A.color;
+      p.ace = A; p.name = A.name; p.skill = opts.aceSkill ?? 2; p.livery = A.livery; if (A.color) p.color = A.color;
       p.frame = A.frame; p.F = FRAMES[A.frame]; p.maxHp = p.F.hp; p.hp = p.maxHp; p.startMissiles = A.id === 'kingfisher' ? 1 : 0;
-      this.emit({ type: 'namedAce', p });
+      if (opts.aceHunts) p.prey = this.player; this.emit({ type: 'namedAce', p });
     }
   }
   // Canyon: ridges of rock spires with gaps to fly through. Team maps are point-mirrored so neither side gets the easier ground.
@@ -561,7 +561,7 @@ export class World {
     for (const q of this.planes) {
       if (!q.alive || !this.enemies(p, q)) continue;
       const dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy);
-      const hunt = st === 'magpie' && q.id === this.aceId;
+      const hunt = (st === 'magpie' && q.id === this.aceId) || q === p.prey; // prey: a mission ace that comes looking for you
       if (d > (hunt ? 2600 : sk.sight) || (q.inCloud && d > 200 && !this.flash) || !this.seen(q, d, p)) continue;
       if (st === 'wisp' && d > 650 && q !== ai.target) continue; // waits in cloud for someone to come close
       const off = Math.abs(angDiff(Math.atan2(dy, dx), p.a)), facing = Math.abs(angDiff(Math.atan2(-dy, -dx), q.a)) < 0.5;

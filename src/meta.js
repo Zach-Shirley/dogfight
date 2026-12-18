@@ -72,6 +72,10 @@ export const MISSIONS = [
   { name: 'Escort Duty', brief: 'Keep our blimp flying and pop theirs.', mode: 'blimp', diff: 'normal', sky: 'busy', weather: 'clear', seed: 1106, goal: { kind: 'win', n: 1, text: 'Win the blimp battle' } },
   { name: 'Ace Hunt', brief: 'The most crowded sky. Find the ace and take them down.', mode: 'ffa', diff: 'normal', sky: 'swarm', weather: 'clear', seed: 1107, goal: { kind: 'acekill', n: 1, text: 'Down the ace ★ or a named ace ✦, or become the ace' } },
   { name: 'Canyon Run', brief: 'Rock spires stop bullets, and a named ace ✦ is loose. Fly the gaps.', mode: 'ffa', diff: 'normal', sky: 'busy', weather: 'clear', map: 'canyon', seed: 1108, goal: { kind: 'kills', n: 2, text: 'Shoot down 2 planes among the spires' } },
+  { name: "Hammerhead's Pass", brief: 'Hammerhead ✦ is coming for you, nose first, and never breaks off. Slip the head-on pass, then turn in behind. You start with 2 missiles.', mode: 'ffa', diff: 'easy', sky: 'light', weather: 'clear', map: 'canyon', aceStyle: 'hammer', namedAces: 1, aceHunts: true, missiles: 2, seed: 1109, goal: { kind: 'namedkill', n: 1, text: 'Shoot down Hammerhead ✦' } },
+  { name: 'Moonlit Canyon', brief: 'Night among the spires. Only their rims show, and your guns give you away.', mode: 'ffa', diff: 'normal', sky: 'busy', weather: 'night', map: 'canyon', seed: 1110, goal: { kind: 'kills', n: 2, text: 'Shoot down 2 planes in one flight' } },
+  { name: 'Canyon Convoy', brief: 'Both blimps hide among the rocks. Guard ours and break theirs.', mode: 'blimp', diff: 'normal', sky: 'busy', weather: 'clear', map: 'canyon', seed: 1111, goal: { kind: 'win', n: 1, text: 'Win the blimp battle' } },
+  { name: "Rogues' Gallery", brief: 'Hard skies, two named aces ✦, and a storm over the canyon. Bring one of them down.', mode: 'ffa', diff: 'hard', sky: 'swarm', weather: 'storm', map: 'canyon', seed: 1112, goal: { kind: 'namedkill', n: 1, text: 'Shoot down a named ace ✦' } },
 ];
 export function missionOpen(s, i) { return i === 0 || !!(s.campaign && s.campaign[i - 1]); }
 export function badgeFor(kind, id) { return BADGES.find(b => b[kind] === id); }

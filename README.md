@@ -14,7 +14,7 @@ A top-down paper-plane dogfight arena for the browser. You against 20–40 bot p
 - Maps: Open sky, or Canyon (sandstone spires that stop bullets and missiles and break locks; clipping one costs hull, and the last pilot to hit you gets the kill). Team canyons are point-mirrored so both sides get the same ground.
 - Named aces ✦ in Normal and Hard free-for-alls, each with a style: Hammerhead (head-on passes, never breaks off), Wisp (lurks in clouds), Kingfisher (missiles from range), Vesper (fast diving passes), Magpie (hunts the leader).
 - Three airframes, all free: Dart (all-rounder), Glider (tighter turns, slower, tougher), Jet (faster, wider turns, harder-hitting guns). Bots fly all three.
-- An 8-mission campaign (each unlocks the next), finishing it earns the Campaign Wings livery.
+- A 12-mission campaign (each unlocks the next), finishing it earns the Campaign Wings livery.
 - A daily challenge (same settings, layout and goal for everyone on a date) with a day streak.
 - 28 badges unlock liveries and contrails.
 

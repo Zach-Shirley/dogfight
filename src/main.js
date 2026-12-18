@@ -112,7 +112,7 @@ function toast(t, sub) { const el = $('toast'); el.innerHTML = t + (sub ? `<smal
 function start(daily, mission) {
   sfx.init();
   const D = daily ? dailyFor(todayKey()) : mission != null ? MISSIONS[mission] : null;
-  world = new World({ mode: D ? D.mode : S.mode, diff: D ? D.diff : S.diff, sky: D ? D.sky : S.sky, weather: D ? D.weather : S.weather, map: D ? D.map || 'open' : S.map, seed: D ? D.seed : undefined, name: S.name || 'You', livery: S.livery, trail: S.trail, color: S.color, frame: S.frame, startMissiles: mission != null ? MISSIONS[mission].missiles : 0 });
+  world = new World({ mode: D ? D.mode : S.mode, diff: D ? D.diff : S.diff, sky: D ? D.sky : S.sky, weather: D ? D.weather : S.weather, map: D ? D.map || 'open' : S.map, aceStyle: D && D.aceStyle, namedAces: D ? D.namedAces : undefined, aceHunts: !!(D && D.aceHunts), aceSkill: D ? D.aceSkill : undefined, seed: D ? D.seed : undefined, name: S.name || 'You', livery: S.livery, trail: S.trail, color: S.color, frame: S.frame, startMissiles: mission != null ? MISSIONS[mission].missiles : 0 });
   me = world.player; R.setWorld(world); R.follow(me, 0, true);
   flight = { metAces: new Set(), peakRank: 99, newBadges: [], start: performance.now(), killedBy: null, deadAt: 0, daily: daily ? D : null, mission: mission ?? null, goal: D ? D.goal : null };
   S.stats.flights++; save(S);
@@ -169,7 +169,7 @@ function grant(id) {
 }
 function goalDone() { if (flight.mission != null) missionDone(); else dailyDone(); }
 function missionDone() { const i = flight.mission; if (S.campaign[i]) return; S.campaign[i] = Date.now(); save(S); banner('MISSION COMPLETE ✈', i + 1 < MISSIONS.length ? `Next: ${MISSIONS[i + 1].name}` : 'Campaign finished!'); if (MISSIONS.every((m, k) => S.campaign[k])) grant('campaign'); }
-function goalMet(g, l) { return (g.kind === 'score' && me.score >= g.n) || (g.kind === 'kills' && l.kills >= g.n) || (g.kind === 'streak' && me.streak >= g.n) || (g.kind === 'draft' && l.draftT >= g.n) || (g.kind === 'missile' && l.missileKills >= g.n) || (g.kind === 'acekill' && (l.aceKill || l.namedKill || (world.aceId === me.id && me.score > 0))); }
+function goalMet(g, l) { return (g.kind === 'score' && me.score >= g.n) || (g.kind === 'kills' && l.kills >= g.n) || (g.kind === 'streak' && me.streak >= g.n) || (g.kind === 'draft' && l.draftT >= g.n) || (g.kind === 'missile' && l.missileKills >= g.n) || (g.kind === 'namedkill' && !!l.namedKill) || (g.kind === 'acekill' && (l.aceKill || l.namedKill || (world.aceId === me.id && me.score > 0))); }
 function buildCampaign() {
   const el = $('missionList'); el.innerHTML = '';
   MISSIONS.forEach((m, i) => {
@@ -178,6 +178,7 @@ function buildCampaign() {
     b.onclick = () => { if (!open) return toast('Locked', `Finish ${MISSIONS[i - 1].name} first`); start(false, i); };
     el.appendChild(b);
   });
+  const nx = el.children[MISSIONS.findIndex((m, i) => !S.campaign[i])]; if (nx) requestAnimationFrame(() => nx.scrollIntoView({ block: 'nearest' })); // long list: show the next mission
 }
 function dailyDone() { const D = flight.daily; if (!D) return; const d = S.daily[D.key] || (S.daily[D.key] = {}); if (d.done) return; d.done = true; S.dailyBest = Math.max(S.dailyBest || 0, dailyStreak(S.daily)); save(S); const st = dailyStreak(S.daily); banner('DAILY COMPLETE ★', st > 1 ? `🔥 ${st}-day streak` : D.goal.text); grant('daily'); if (st >= 3) grant('streak3'); }
 function checkBadges() {
