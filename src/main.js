@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id);
 const S = load();
 const sfx = new Sfx(); sfx.setMuted(S.muted);
 const R = new Renderer($('game'), $('mini'));
-const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window; R.touch = isTouch;
 if (isTouch) document.body.classList.add('touch');
 
 let world = null, me = null, state = 'menu', acc = 0, last = performance.now(), hudT = 0, badgeT = 0, overT = 0;
@@ -219,14 +219,16 @@ window.addEventListener('pointerup', endStick); window.addEventListener('pointer
 function pad(id, down, up) { const b = $(id); b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); sfx.init(); b.classList.add('on'); down(); }); const u = e => { b.classList.remove('on'); up && up(); }; b.addEventListener('pointerup', u); b.addEventListener('pointerleave', u); b.addEventListener('pointercancel', u); }
 pad('btnBoost', () => ctl.padBoost = true, () => ctl.padBoost = false);
 pad('btnFire', () => ctl.padFire = true, () => ctl.padFire = false);
-pad('btnMissile', () => { if (me) me.ctl.missile = true; });
+// a missile without a lock flies straight and is usually wasted: the first press only warns, a second press within 0.8 s fires anyway
+let noLockAt = -9; function tryMissile() { if (!me || !me.alive) return; const now = performance.now() / 1000; if (me.missiles > 0 && !me.locked && now - noLockAt > 0.8) { noLockAt = now; R.floater(me.x, me.y - 44, me.lockOn ? 'LOCKING… press again to fire now' : 'NO LOCK · press again to fire straight', '#2b2a33'); return; } noLockAt = -9; me.ctl.missile = true; }
+pad('btnMissile', tryMissile);
 pad('btnFlare', () => { if (me) me.ctl.flare = true; });
 window.addEventListener('keydown', e => {
   if (e.target === $('name')) { if (e.key === 'Enter') start(); return; }
   const k = e.key.toLowerCase(); ctl.keys.add(k);
   if (['arrowleft', 'arrowright', 'a', 'd'].includes(k)) ctl.mouseActive = false;
   if (k === ' ' || k.startsWith('arrow')) e.preventDefault();
-  if (k === 'e' && me) me.ctl.missile = true;
+  if (k === 'e' && !e.repeat) tryMissile();
   if ((k === 'f' || k === 'q') && me) me.ctl.flare = true;
   if (k === 'escape' && closeTopPanel()) return;
   if (k === 'p' || k === 'escape') { if (state === 'play') pause(); else if (state === 'paused') resume(); }

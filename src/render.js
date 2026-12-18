@@ -186,6 +186,7 @@ export class Renderer {
       const q = me.lockOn, f = Math.min(1, me.lockT / P.lockTime), r = 40 - 18 * f;
       c.strokeStyle = me.locked ? '#e4572e' : INK; c.lineWidth = 2.5;
       for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + Math.PI / 4 + (me.locked ? 0 : t * 3); c.beginPath(); c.arc(q.x, q.y, r, a - 0.35, a + 0.35); c.stroke(); }
+      if (me.locked) { const fs2 = Math.round(11 / Math.min(1, z)); c.font = `900 ${fs2}px "Trebuchet MS", system-ui, sans-serif`; c.textAlign = 'center'; const lt = this.touch ? 'LOCKED · MISSILE' : 'LOCKED · E', ly = q.y + r + fs2 + 4; c.lineWidth = 3; c.strokeStyle = 'rgba(251,250,245,0.9)'; c.strokeText(lt, q.x, ly); c.fillStyle = '#e4572e'; c.fillText(lt, q.x, ly); }
     }
     // steering intent (touch): dashed arc from the nose toward where the thumb points
     if (me && me.alive && this.aimHeading != null && Math.abs(Math.atan2(Math.sin(this.aimHeading - me.a), Math.cos(this.aimHeading - me.a))) > 0.08) {
