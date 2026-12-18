@@ -10,7 +10,7 @@ for (const [i, m] of MISSIONS.entries()) {
   let lives = 0, ok = 0, rounds = 0, wins = 0;
   for (let t = 0; t < N; t++) {
     const w = new World({ mode: m.mode, diff: m.diff, sky: m.sky, weather: m.weather, map: m.map, aceStyle: m.aceStyle, namedAces: m.namedAces, aceSkill: m.aceSkill, mix: m.mix, calm: m.calm, seed: m.seed * 31 + t + +(process.env.SEED_OFF ?? 0), noPlayer: true });
-    const pr = w.planes.find(q => q.team <= 0); pr.skill = +(process.env.PROBE_SKILL ?? 3); pr.startMissiles = m.missiles || 0; pr.missiles = pr.startMissiles; if (m.calm) pr.calmTarget = true; if (m.aceHunts) for (const q of w.planes) if (q.ace) q.prey = pr; if (m.goal.kind === 'namedkill') pr.prey = w.planes.find(q => q.ace) || null; /* the stand-in chases the goal like a player would */ let cur = pr.life, got = false;
+    const pr = w.planes.find(q => q.team <= 0); pr.skill = +(process.env.PROBE_SKILL ?? 3); pr.startMissiles = m.missiles || 0; pr.missiles = pr.startMissiles; if (m.calm) pr.calmTarget = true; if (m.tutorial) { pr.tutor = true; w.tutorial = true; } if (m.aceHunts) for (const q of w.planes) if (q.ace) q.prey = pr; if (m.goal.kind === 'namedkill') pr.prey = w.planes.find(q => q.ace) || null; /* the stand-in chases the goal like a player would */ let cur = pr.life, got = false;
     for (let k = 0; k < 330 * 60 && !w.over; k++) {
       w.step(1 / 60); w.events.length = 0;
       if (pr.life !== cur) { if (cur) { lives++; if (got) ok++; } cur = pr.life; got = false; }

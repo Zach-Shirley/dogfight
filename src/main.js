@@ -113,7 +113,7 @@ function toast(t, sub) { const el = $('toast'); el.innerHTML = t + (sub ? `<smal
 function start(daily, mission) {
   sfx.init();
   const D = daily ? dailyFor(todayKey()) : mission != null ? MISSIONS[mission] : null;
-  world = new World({ mode: D ? D.mode : S.mode, diff: D ? D.diff : S.diff, sky: D ? D.sky : S.sky, weather: D ? D.weather : S.weather, map: D ? D.map || 'open' : S.map, aceStyle: D && D.aceStyle, namedAces: D ? D.namedAces : undefined, aceHunts: !!(D && D.aceHunts), aceSkill: D ? D.aceSkill : undefined, mix: D ? D.mix : undefined, calm: !!(D && D.calm), seed: D ? D.seed : undefined, name: S.name || 'You', livery: S.livery, trail: S.trail, color: S.color, frame: S.frame, startMissiles: mission != null ? MISSIONS[mission].missiles : 0 });
+  world = new World({ mode: D ? D.mode : S.mode, diff: D ? D.diff : S.diff, sky: D ? D.sky : S.sky, weather: D ? D.weather : S.weather, map: D ? D.map || 'open' : S.map, aceStyle: D && D.aceStyle, namedAces: D ? D.namedAces : undefined, aceHunts: !!(D && D.aceHunts), aceSkill: D ? D.aceSkill : undefined, mix: D ? D.mix : undefined, calm: !!(D && D.calm), tutorial: !!(D && D.tutorial), seed: D ? D.seed : undefined, name: S.name || 'You', livery: S.livery, trail: S.trail, color: S.color, frame: S.frame, startMissiles: mission != null ? MISSIONS[mission].missiles : 0 });
   me = world.player; R.setWorld(world); R.follow(me, 0, true);
   flight = { metAces: new Set(), peakRank: 99, newBadges: [], start: performance.now(), killedBy: null, deadAt: 0, daily: daily ? D : null, mission: mission ?? null, goal: D ? D.goal : null };
   S.stats.flights++; save(S);

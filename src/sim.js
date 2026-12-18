@@ -87,6 +87,7 @@ export class World {
       const fr = opts.frames ? opts.frames[i % opts.frames.length] : ['dart', 'jet', 'dart', 'glider'][ti % 4];
       this.addPlane({ frame: fr, name: names[i % names.length] + (i >= names.length ? ' ' + (1 + (i / names.length | 0)) : ''), skill, team, color: this.teamed ? TEAM_COLORS[team] : BOT_COLORS[i % BOT_COLORS.length] });
     }
+    this.tutorial = !!opts.tutorial; if (this.tutorial && this.player) this.player.tutor = true; // tutorial fight: gentle rookies, gun assist, kill to whoever did most damage
     if (opts.calm) { let k = 0; for (const p of this.planes) if (!p.isPlayer && k++ % 3) p.calm = true; if (this.player) this.player.calmTarget = true; } // calm missions: two in three pilots leave you alone
     this.makeNamedAces(opts);
     for (const p of this.planes) this.spawn(p, true);
@@ -186,7 +187,7 @@ export class World {
     p.x = best[0]; p.y = best[1]; p.a = Math.atan2(this.size / 2 - p.y, this.size / 2 - p.x) + (this.R() - 0.5);
     if (this.canyon && this.rayRock(p.x, p.y, p.a, 600, 40)) for (let i = 1; i <= 10; i++) { const h = p.a + (i & 1 ? 1 : -1) * Math.ceil(i / 2) * 0.35; if (!this.rayRock(p.x, p.y, h, 600, 40)) { p.a = h; break; } } // don't start nose-first into a spire
     p.spd = P.cruise * p.F.spd; p.hp = p.maxHp; p.energy = 100; p.heat = 0; p.overheated = false; p.missiles = p.startMissiles || 0; p.flares = P.startFlares;
-    p.alive = true; p.invuln = first ? 3 : P.invuln; p.streak = 0; p.trailPts = []; p.hitters.clear(); p.lockT = 0; p.lockOn = null; p.locked = false;
+    p.alive = true; p.invuln = first ? 3 : P.invuln; p.streak = 0; p.trailPts = []; p.hitters.clear(); p.dmgBy = new Map(); p.lockT = 0; p.lockOn = null; p.locked = false;
     p.ai.mode = 'roam'; p.ai.target = null; p.ai.next = this.t + 0.2;
     if (!this.teamed) { p.score = 0; p.kills = 0; }
     p.life = { t0: this.t, kills: 0, bestStreak: 0, draftT: 0, cloudT: 0, pickups: 0, missileKills: 0, overheated: false, aceT: 0, flareSaves: 0, blimpDmg: 0, lowHpKill: false, coolKills: 0, aceKill: false, namedKill: null, rockHits: 0 };
@@ -274,9 +275,10 @@ export class World {
     if (p.invuln > 0) p.invuln = 0;
     p.fireCd = P.fireInt; p.shotT = this.t; p.heat += P.heatShot; p.shots = (p.shots || 0) + 1;
     if (p.heat >= 1) { p.heat = 1; p.overheated = true; if (p.life) p.life.overheated = true; this.emit({ type: 'overheat', p }); }
-    const spread = (this.R() - 0.5) * (p.isPlayer ? 0.04 : SKILL[p.skill].spread), a = p.a + spread, sp = P.bulletSpd + p.spd * 0.6;
+    let spread = (this.R() - 0.5) * (p.isPlayer ? 0.04 : SKILL[p.skill].spread), a = p.a + spread; const sp = P.bulletSpd + p.spd * 0.6;
+    if (p.tutor && this.tutorial) { let best = null, bo = 0.32; for (const q of this.planes) { if (q === p || !q.alive || !this.enemies(p, q)) continue; const dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy); if (d > 650) continue; const tt = d / sp, o = angDiff(Math.atan2(dy + q.vy * tt, dx + q.vx * tt), p.a); if (Math.abs(o) < bo) { bo = Math.abs(o); best = o; } } if (best !== null) a = p.a + Math.max(-0.2, Math.min(0.2, best)); } // gentle gun assist
     const side = (this.stepN & 1) ? 6 : -6, nx = p.x + Math.cos(p.a) * 18 - Math.sin(p.a) * side, ny = p.y + Math.sin(p.a) * 18 + Math.cos(p.a) * side;
-    this.bullets.push({ x: nx, y: ny, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: P.bulletLife, owner: p, team: p.team, dmg: P.bulletDmg * p.F.dmg, turret: false });
+    this.bullets.push({ x: nx, y: ny, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: P.bulletLife, owner: p, team: p.team, dmg: P.bulletDmg * p.F.dmg, turret: false, big: !!(p.tutor && this.tutorial) });
     this.emit({ type: 'shot', p });
   }
   updateLock(p, dt) {
@@ -333,7 +335,8 @@ export class World {
   }
   damage(target, dmg, src, kind) {
     if (!target.alive || target.invuln > 0) return;
-    target.hp -= dmg; target.lastDmgT = this.t; if (src) target.hitters.set(src.id, this.t);
+    if (this.tutorial && target.tutor) dmg *= 0.6;
+    target.hp -= dmg; target.lastDmgT = this.t; if (src) { target.hitters.set(src.id, this.t); if (target.dmgBy) target.dmgBy.set(src.id, (target.dmgBy.get(src.id) || 0) + dmg); }
     this.emit({ type: 'hit', p: target, src, dmg, kind });
     if (!target.isPlayer && kind === 'gun' && target.ai.mode !== 'jink' && target.ai.mode !== 'evade') {
       const sk = SKILL[target.skill]; if (src && target.energy > 25 && this.t > (target.ai.breakCd || 0) && this.R() < sk.jink * 0.25) { target.ai.breakCd = this.t + 3; target.energy -= 25; target.ai.mode = 'jink'; target.ai.threat = src; target.ai.jinkT = 0.4 + this.R() * 0.4; target.ai.next = this.t + 0.5 + sk.react; }
@@ -341,6 +344,7 @@ export class World {
     if (target.hp <= 0) this.kill(target, src, kind);
   }
   kill(v, k, kind) {
+    if (this.tutorial && v.dmgBy && v.dmgBy.size) { let bid = 0, bd = 0; for (const [id, d] of v.dmgBy) if (d > bd) { const q = this.planes.find(o => o.id === id); if (q && q.alive) { bd = d; bid = id; } } if (bid) k = this.planes.find(o => o.id === bid); } // tutorial: the kill goes to whoever did most of the damage
     v.alive = false; v.deaths++; v.hp = 0;
     const wasAce = this.aceId === v.id;
     this.emit({ type: 'explode', x: v.x, y: v.y, p: v });
@@ -375,7 +379,7 @@ export class World {
       let hit = false;
       for (const q of this.planes) {
         if (!q.alive || q === b.owner) continue; if (this.teamed ? q.team === b.team : false) continue;
-        const dx = q.x - b.x, dy = q.y - b.y; if (dx * dx + dy * dy < (P.radius + 1) ** 2) { if (b.owner) b.owner.hits = (b.owner.hits || 0) + 1; this.damage(q, b.dmg, b.owner, 'gun'); hit = true; break; }
+        const dx = q.x - b.x, dy = q.y - b.y; if (dx * dx + dy * dy < (P.radius + (b.big ? 9 : 1)) ** 2) { if (b.owner) b.owner.hits = (b.owner.hits || 0) + 1; this.damage(q, b.dmg, b.owner, 'gun'); hit = true; break; }
       }
       if (!hit) for (const bl of this.blimps) { if (!bl.alive || bl.team === b.team) continue; if (this.inBlimp(bl, b.x, b.y)) { this.hitBlimp(bl, b.dmg, b.owner); hit = true; break; } }
       if (!hit) out.push(b);
@@ -557,11 +561,13 @@ export class World {
       let bd = 1300; for (const k of this.pickups) if (k.live && k.kind === 'repair') { const d = Math.hypot(k.x - p.x, k.y - p.y); if (d < bd) { bd = d; ai.wp = k; } }
       return;
     }
-    // choose target
+    // choose target (tutorial: a pilot that has chased you for 3 s breaks off and leaves you alone for 7 s)
+    const prevT = ai.target;
+    if (this.tutorial && prevT && prevT.tutor && ai.mode === 'chase' && this.t - (ai.chaseT0 ?? this.t) > 3) ai.bored = { q: prevT, until: this.t + 7 };
     let best = null, bs = 1e9;
     const teamBlimp = this.mode === 'blimp';
     for (const q of this.planes) {
-      if (!q.alive || !this.enemies(p, q) || (p.calm && q.calmTarget)) continue;
+      if (!q.alive || !this.enemies(p, q) || (p.calm && q.calmTarget) || (ai.bored && ai.bored.q === q && this.t < ai.bored.until)) continue;
       const dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy);
       const hunt = (st === 'magpie' && q.id === this.aceId) || q === p.prey; // prey: a mission ace that comes looking for you
       if (d > (hunt ? 2600 : sk.sight) || (q.inCloud && d > 200 && !this.flash) || !this.seen(q, d, p)) continue;
@@ -588,6 +594,7 @@ export class World {
       const eb = this.blimps[1 - p.team]; if (eb && eb.alive && (!best || bs > 300)) best = eb;
     }
     if (teamBlimp && ai.role === 'escort' && (!ai.escort || !ai.escort.alive)) ai.escort = this.planes.find(q => q.alive && q.team === p.team && q.ai.role === 'attack') || null;
+    if (best !== prevT) ai.chaseT0 = this.t;
     if (best) { ai.mode = 'chase'; ai.target = best; ai.boost = this.R() < sk.boostChase; ai.missileOk = this.R() < sk.missileRate; }
     else { ai.mode = 'roam'; ai.target = null; }
   }
