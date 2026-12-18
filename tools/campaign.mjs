@@ -3,7 +3,7 @@
 import { World } from '../src/sim.js'; import { MISSIONS } from '../src/meta.js';
 const N = +(process.argv[2] || 6);
 const only = process.argv[3] ? process.argv[3].split(',').map(Number) : null;
-const met = (g, pr, w) => { const l = pr.life; return !!l && ((g.kind === 'kills' && l.kills >= g.n) || (g.kind === 'streak' && pr.streak >= g.n) || (g.kind === 'draft' && l.draftT >= g.n) || (g.kind === 'missile' && l.missileKills >= g.n) || (g.kind === 'acekill' && (l.aceKill || (w.aceId === pr.id && pr.score > 0))) || (g.kind === 'score' && pr.score >= g.n)); };
+const met = (g, pr, w) => { const l = pr.life; return !!l && ((g.kind === 'kills' && l.kills >= g.n) || (g.kind === 'streak' && pr.streak >= g.n) || (g.kind === 'draft' && l.draftT >= g.n) || (g.kind === 'missile' && l.missileKills >= g.n) || (g.kind === 'acekill' && (l.aceKill || l.namedKill || (w.aceId === pr.id && pr.score > 0))) || (g.kind === 'score' && pr.score >= g.n)); };
 for (const [i, m] of MISSIONS.entries()) {
   if (only && !only.includes(i + 1)) continue;
   let lives = 0, ok = 0, rounds = 0, wins = 0;

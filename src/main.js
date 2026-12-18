@@ -33,7 +33,7 @@ function bestLine() {
   $('badgeCount').textContent = `${n}/${BADGES.length}`;
 }
 function showMenu() {
-  state = 'menu'; for (const id of ['hud', 'over', 'pause']) $(id).classList.add('hidden'); $('menu').classList.remove('hidden');
+  state = 'menu'; document.body.classList.remove('results'); for (const id of ['hud', 'over', 'pause']) $(id).classList.add('hidden'); $('menu').classList.remove('hidden');
   $('name').value = S.name;
   chips($('modes'), MODES, 'mode', v => v.time ? `${v.time / 60} min rounds` : 'endless');
   chips($('diffs'), DIFFS, 'diff', (v, id) => ({ easy: 'mostly rookies', normal: 'mixed', hard: 'many aces' })[id]);
@@ -119,7 +119,7 @@ function start(daily, mission) {
   for (const id of ['menu', 'over', 'pause', 'hangar', 'badges', 'help', 'campaign']) $(id).classList.add('hidden');
   $('hud').classList.remove('hidden'); $('feed').innerHTML = '';
   $('teamBar').classList.toggle('hidden', !world.teamed); $('timer').classList.toggle('hidden', !world.teamed);
-  state = 'play'; acc = 0; last = performance.now();
+  state = 'play'; acc = 0; last = performance.now(); document.body.classList.remove('results');
   if (mission != null) showTip(`✈ Mission ${mission + 1}: ${D.name}<br><small>${D.brief}</small><br><b>${D.goal.text}</b>`, 6000);
   else if (D) showTip(`★ Daily challenge: <b>${D.goal.text}</b>`, 5000);
   else if (!S.seenHelp) { showTip((isTouch ? 'Drag anywhere to steer. Guns fire on their own.' : 'Point the mouse to steer, click to shoot.') + '<br>Shoot planes down to climb the board. Contrails refill boost.', 7000); S.seenHelp = true; save(S); }
@@ -154,10 +154,10 @@ function gameOver(kind) {
   const pk = flight.peakRank < 99 ? '#' + flight.peakRank : '—';
   $('overStats').innerHTML = stat('Score', me.score.toLocaleString()) + stat('Kills', world.teamed ? me.kills : life.kills) + stat('Best streak', world.teamed ? me.bestStreak : life.bestStreak) + stat(kind === 'round' ? 'Peak rank' : 'Time aloft', kind === 'round' ? pk : fmtT(alive)) + (kind !== 'round' ? stat('Peak rank', pk) + stat(sc > prev ? 'New best!' : 'Best here', (Math.max(sc, prev)).toLocaleString()) : stat('Best here', Math.max(sc, prev).toLocaleString()));
   const dd = D && S.daily[D.key];
-  const mm = M != null ? `<div>✈ Mission ${M + 1}: ${flight.goal.text} — ${S.campaign[M] ? 'complete!' + (M + 1 < MISSIONS.length ? ` Next: ${MISSIONS[M + 1].name}` : ' Campaign finished ★') : 'not yet'}</div>` : '';
+  const mm = M != null ? `<div>✈ Mission ${M + 1}: ${flight.goal.text} — ${S.campaign[M] ? 'complete!' + (M + 1 < MISSIONS.length ? ` Next: ${MISSIONS[M + 1].name}` : ' Campaign finished ★') : '<b class="miss">not met this time. Fly again to retry.</b>'}</div>` : '';
   $('again').textContent = M != null && S.campaign[M] && M + 1 < MISSIONS.length ? 'Next mission ▸' : 'Fly again';
   $('overBadges').innerHTML = mm + (D ? `<div>★ Daily: ${D.goal.text} — ${dd && dd.done ? 'done!' : 'not yet'}${dailyStreak(S.daily) ? ` · 🔥 ${dailyStreak(S.daily)}-day streak` : ''}</div>` : '') + ( flight.newBadges.length ? 'New: ' + flight.newBadges.map(b => '★ ' + b.name).join(' · ') + '<br><small>Equip unlocks in the Hangar</small>' : '');
-  $('over').classList.remove('hidden');
+  $('over').classList.remove('hidden'); document.body.classList.add('results');
 }
 const pct = b => Math.round(b.hp / b.maxHp * 100);
 const fmtT = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -169,7 +169,7 @@ function grant(id) {
 }
 function goalDone() { if (flight.mission != null) missionDone(); else dailyDone(); }
 function missionDone() { const i = flight.mission; if (S.campaign[i]) return; S.campaign[i] = Date.now(); save(S); banner('MISSION COMPLETE ✈', i + 1 < MISSIONS.length ? `Next: ${MISSIONS[i + 1].name}` : 'Campaign finished!'); if (MISSIONS.every((m, k) => S.campaign[k])) grant('campaign'); }
-function goalMet(g, l) { return (g.kind === 'score' && me.score >= g.n) || (g.kind === 'kills' && l.kills >= g.n) || (g.kind === 'streak' && me.streak >= g.n) || (g.kind === 'draft' && l.draftT >= g.n) || (g.kind === 'missile' && l.missileKills >= g.n) || (g.kind === 'acekill' && (l.aceKill || (world.aceId === me.id && me.score > 0))); }
+function goalMet(g, l) { return (g.kind === 'score' && me.score >= g.n) || (g.kind === 'kills' && l.kills >= g.n) || (g.kind === 'streak' && me.streak >= g.n) || (g.kind === 'draft' && l.draftT >= g.n) || (g.kind === 'missile' && l.missileKills >= g.n) || (g.kind === 'acekill' && (l.aceKill || l.namedKill || (world.aceId === me.id && me.score > 0))); }
 function buildCampaign() {
   const el = $('missionList'); el.innerHTML = '';
   MISSIONS.forEach((m, i) => {
@@ -286,16 +286,16 @@ function handleEvents() {
         const k = e.killer, v = e.victim, icon = e.kind === 'missile' ? '➶' : '✕';
         const nm = p => `<span style="color:${world.teamed ? TEAM_COLORS[p.team] : 'inherit'}">${esc(p === me ? 'You' : p.name)}</span>`;
         if (k) feed(`${nm(k)} ${e.kind === 'rock' ? '⛰' : icon} ${nm(v)}${e.wasAce ? ' ★' : ''}${e.named ? ' ✦' : ''}`, k === me || v === me); else feed(`${nm(v)} ${e.kind === 'rock' ? 'hit the rocks' : 'went down'}`, v === me);
-        if (k === me) { R.marks = R.marks.filter(m => m.p !== v); R.marks.push({ x: v.x, y: v.y, t: 0.6, max: 0.6, kill: true }); killMsg(`SHOT DOWN ${esc(v.name)}`, '+' + e.pts + (e.kind === 'missile' ? ' · missile' : '')); buzz(35, 'kill'); R.floater(v.x, v.y - 20, '+' + e.pts, '#e4572e'); S.stats.kills++; if (e.kind === 'missile') S.stats.missiles++; S.stats.bestStreak = Math.max(S.stats.bestStreak, me.streak); save(S); if (e.named) banner('NAMED ACE DOWN ✦', `${esc(e.named.name)} · +200`); else if (e.wasAce) banner('ACE DOWN!', '+150'); }
+        if (k === me) { R.marks = R.marks.filter(m => m.p !== v); R.marks.push({ x: v.x, y: v.y, t: 0.6, max: 0.6, kill: true }); killMsg(`SHOT DOWN ${esc(v.name)}`, '+' + e.pts + (e.kind === 'missile' ? ' · missile' : '')); buzz(35, 'kill'); R.floater(v.x, v.y - 20, '+' + e.pts, '#e4572e'); S.stats.kills++; if (e.kind === 'missile') S.stats.missiles++; S.stats.bestStreak = Math.max(S.stats.bestStreak, me.streak); save(S); if (e.named) { flight.namedT = performance.now(); banner('NAMED ACE DOWN ✦', `${esc(e.named.name)} · +200`); } else if (e.wasAce) banner('ACE DOWN!', '+150'); }
         if (v === me) { flight.rock = e.kind === 'rock'; flight.killedBy = k ? k.name : null; flight.killer = k && k !== me ? k : null; buzz(120, 'dead'); S.stats.deaths++; save(S); if (world.teamed) { $('respawn').classList.remove('hidden'); } }
         break;
       }
       case 'namedAce': feed(`✦ Named ace aloft: <b>${esc(e.p.name)}</b>, ${e.p.ace.sub}`); break;
-      case 'rock': if (near(e.x, e.y)) R.burst(e.x, e.y, 6, ['#c98c5c', '#e7c497', '#8a5a3a'], 90, 0.6, 'smoke'); if (e.p === me) { R.shake = Math.min(1, R.shake + 0.45); R.floater(me.x, me.y - 36, 'ROCKS!', '#a8321c'); buzz(50, 'rock'); } break;
+      case 'rock': if (near(e.x, e.y)) R.burst(e.x, e.y, 6, ['#c98c5c', '#e7c497', '#8a5a3a'], 90, 0.6, 'smoke'); if (e.p === me) { R.shake = Math.min(1, R.shake + 0.6); R.floater(me.x, me.y - 40, me.invuln > 0 ? 'ROCKS!' : 'ROCKS! −30', '#a8321c'); R.dmgDirs.push({ a: Math.atan2(e.y - me.y, e.x - me.x), t: 1.1, max: 1.1 }); buzz(50, 'rock'); } break;
       case 'chip': if (near(e.x, e.y, 520) && R.parts.length < 500) R.burst(e.x, e.y, 2, ['#c98c5c', '#e7c497'], 70, 0.35); break;
       case 'assist': if (e.p === me) R.floater(me.x, me.y - 40, '+40 assist', '#2a9d8f'); break;
       case 'streak': if (e.p === me) { const n = e.n; banner(STREAK_NAMES[n] || (n >= 10 ? n + ' STREAK!' : STREAK_NAMES[Math.max(...Object.keys(STREAK_NAMES).map(Number).filter(x => x <= n))]), `×${(1 + 0.25 * Math.min(n - 1, 8)).toFixed(2)} score`); sfx.streak(n); } else if (e.n === 5 || e.n === 10) feed(`${esc(e.p.name)} is on a ${e.n}-streak!`); break;
-      case 'ace': if (e.p === me) { banner('YOU ARE THE ACE ★', 'everyone is hunting you'); } else if (world.t > 5) feed(`★ ${esc(e.p.name)} is the new ace`); break;
+      case 'ace': if (e.p === me) { if (performance.now() - (flight.namedT || 0) < 1600) feed('★ You are the ace now: everyone is hunting you', true); else banner('YOU ARE THE ACE ★', 'everyone is hunting you'); } else if (world.t > 5) feed(`★ ${esc(e.p.name)} is the new ace`); break;
       case 'flare': if (e.p === me) { sfx.flare(); if (e.saved) R.floater(me.x, me.y - 36, 'SHAKEN!', '#2a9d8f'); } break;
       case 'missile': if (e.p === me || near(e.p.x, e.p.y, 500)) sfx.missile(); break;
       case 'pickup': if (e.p === me) { sfx.pickup(); R.floater(e.x, e.y - 20, { missile: '+2 MISSILES', flare: '+2 FLARES', repair: 'REPAIRED', star: '+25 · BOOST FULL' }[e.kind], '#2b2a33'); } break;

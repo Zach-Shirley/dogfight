@@ -111,7 +111,9 @@ h3 { margin: 12px 0 6px; font-size: 15px; }
 #overStats b { display: block; font-size: 20px; font-weight: 900; }
 #overBadges { font-weight: 800; font-size: 13px; color: var(--teal); margin-bottom: 6px; }
 #toast { position: fixed; left: 50%; top: 150px; transform: translateX(-50%) translateY(-20px); background: var(--mustard); border: 3px solid var(--ink); border-radius: 14px; padding: 8px 16px; font-weight: 900; box-shadow: 4px 4px 0 var(--ink); opacity: 0; transition: opacity 0.25s, transform 0.25s; pointer-events: none; text-align: center; z-index: 10; max-width: 90vw; }
+body.results #toast { top: auto; bottom: 18px; } /* keep unlock toasts off the results title */
 #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+#overBadges .miss { color: #c0392b; }
 #toast small { display: block; font-size: 12px; font-weight: 700; }
 #gust { position: absolute; left: 50%; top: 30%; transform: translateX(-50%); background: #2c344e; color: var(--cream); border: 3px solid var(--ink); border-radius: 12px; padding: 4px 14px; font-weight: 900; letter-spacing: 2px; font-size: 18px; animation: blink 0.4s steps(2) 4; }
 #gust i { display: inline-block; font-style: normal; transition: transform 0.2s; }

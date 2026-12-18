@@ -70,7 +70,7 @@ export const MISSIONS = [
   { name: 'Weather Front', brief: 'Gusts shove everyone. Lean into the arrow.', mode: 'ffa', diff: 'normal', sky: 'busy', weather: 'storm', seed: 1104, goal: { kind: 'kills', n: 2, text: 'Shoot down 2 planes in one flight' } },
   { name: 'Night Raid', brief: 'They run dark. Your guns give you away.', mode: 'ffa', diff: 'normal', sky: 'busy', weather: 'night', seed: 1105, goal: { kind: 'streak', n: 2, text: 'Get a 2-kill streak' } },
   { name: 'Escort Duty', brief: 'Keep our blimp flying and pop theirs.', mode: 'blimp', diff: 'normal', sky: 'busy', weather: 'clear', seed: 1106, goal: { kind: 'win', n: 1, text: 'Win the blimp battle' } },
-  { name: 'Ace Hunt', brief: 'The most crowded sky. Find the ace and take them down.', mode: 'ffa', diff: 'normal', sky: 'swarm', weather: 'clear', seed: 1107, goal: { kind: 'acekill', n: 1, text: 'Shoot down the ace ★, or become it' } },
+  { name: 'Ace Hunt', brief: 'The most crowded sky. Find the ace and take them down.', mode: 'ffa', diff: 'normal', sky: 'swarm', weather: 'clear', seed: 1107, goal: { kind: 'acekill', n: 1, text: 'Down the ace ★ or a named ace ✦, or become the ace' } },
   { name: 'Canyon Run', brief: 'Rock spires stop bullets, and a named ace ✦ is loose. Fly the gaps.', mode: 'ffa', diff: 'normal', sky: 'busy', weather: 'clear', map: 'canyon', seed: 1108, goal: { kind: 'kills', n: 2, text: 'Shoot down 2 planes among the spires' } },
 ];
 export function missionOpen(s, i) { return i === 0 || !!(s.campaign && s.campaign[i - 1]); }
