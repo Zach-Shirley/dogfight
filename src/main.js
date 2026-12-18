@@ -219,8 +219,8 @@ window.addEventListener('pointerup', endStick); window.addEventListener('pointer
 function pad(id, down, up) { const b = $(id); b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); sfx.init(); b.classList.add('on'); down(); }); const u = e => { b.classList.remove('on'); up && up(); }; b.addEventListener('pointerup', u); b.addEventListener('pointerleave', u); b.addEventListener('pointercancel', u); }
 pad('btnBoost', () => ctl.padBoost = true, () => ctl.padBoost = false);
 pad('btnFire', () => ctl.padFire = true, () => ctl.padFire = false);
-// a missile without a lock flies straight and is usually wasted: the first press only warns, a second press within 0.8 s fires anyway
-let noLockAt = -9; function tryMissile() { if (!me || !me.alive) return; const now = performance.now() / 1000; if (me.missiles > 0 && !me.locked && now - noLockAt > 0.8) { noLockAt = now; R.floater(me.x, me.y - 44, me.lockOn ? 'LOCKING… press again to fire now' : 'NO LOCK · press again to fire straight', '#2b2a33'); return; } noLockAt = -9; me.ctl.missile = true; }
+// a missile without a lock flies straight and is usually wasted: the first press only warns, a second press within 2 s fires anyway
+let noLockAt = -9; function tryMissile() { if (!me || !me.alive) return; const now = performance.now() / 1000; if (me.missiles > 0 && !me.locked && now - noLockAt > 2) { noLockAt = now; R.floater(me.x, me.y - 44, me.lockOn ? 'LOCKING… press again to fire now' : 'NO LOCK · press again to fire straight', '#2b2a33'); return; } noLockAt = -9; me.ctl.missile = true; }
 pad('btnMissile', tryMissile);
 pad('btnFlare', () => { if (me) me.ctl.flare = true; });
 window.addEventListener('keydown', e => {
