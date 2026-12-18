@@ -177,12 +177,13 @@ export class World {
       else if (this.teamed) { x = (p.team ? 0.62 + this.R() * 0.3 : 0.08 + this.R() * 0.3) * this.size; y = (0.1 + this.R() * 0.8) * this.size; }
       else { x = 300 + this.R() * (this.size - 600); y = 300 + this.R() * (this.size - 600); }
       x = clamp(x, 200, this.size - 200); y = clamp(y, 200, this.size - 200);
-      if (this.canyon && this.rockAt(x, y, 160) && k < 9) continue;
+      if (this.canyon && this.rockAt(x, y, p.isPlayer ? 300 : 160) && k < 9) continue;
       let nd = 1e9; for (const q of this.planes) if (q !== p && q.alive && this.enemies(p, q)) nd = Math.min(nd, Math.hypot(q.x - x, q.y - y));
       if (nd > bd) { bd = nd; best = [x, y]; }
     }
     if (!best) best = [this.size / 2, this.size / 2];
     p.x = best[0]; p.y = best[1]; p.a = Math.atan2(this.size / 2 - p.y, this.size / 2 - p.x) + (this.R() - 0.5);
+    if (this.canyon && this.rayRock(p.x, p.y, p.a, 600, 40)) for (let i = 1; i <= 10; i++) { const h = p.a + (i & 1 ? 1 : -1) * Math.ceil(i / 2) * 0.35; if (!this.rayRock(p.x, p.y, h, 600, 40)) { p.a = h; break; } } // don't start nose-first into a spire
     p.spd = P.cruise * p.F.spd; p.hp = p.maxHp; p.energy = 100; p.heat = 0; p.overheated = false; p.missiles = p.startMissiles || 0; p.flares = P.startFlares;
     p.alive = true; p.invuln = first ? 3 : P.invuln; p.streak = 0; p.trailPts = []; p.hitters.clear(); p.lockT = 0; p.lockOn = null; p.locked = false;
     p.ai.mode = 'roam'; p.ai.target = null; p.ai.next = this.t + 0.2;

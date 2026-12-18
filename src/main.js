@@ -141,7 +141,7 @@ function gameOver(kind) {
   S.stats.time += alive;
   const D = flight.daily, M = flight.mission, key = M != null ? 'mission:' + M : D ? 'daily:' + D.key : bestKey(), prev = S.best[key] || 0, sc = me.score; if (sc > prev) S.best[key] = sc;
   if (flight.goal && flight.goal.kind === 'win' && kind === 'round' && world.winner === me.team) goalDone();
-  let title = 'Shot down', sub = flight.killedBy ? `by ${flight.killedBy}${flight.rock ? ' (into the rocks)' : ''}` : flight.rock ? 'hit the rocks' : '';
+  let title = kind === 'mission' ? 'Mission complete ✈' : 'Shot down', sub = kind === 'mission' ? 'landed safely' : flight.killedBy ? `by ${flight.killedBy}${flight.rock ? ' (into the rocks)' : ''}` : flight.rock ? 'hit the rocks' : '';
   if (kind === 'round') {
     const w = world.winner, won = w === me.team;
     title = w < 0 ? 'Draw' : won ? 'Victory!' : 'Defeat';
@@ -168,7 +168,10 @@ function grant(id) {
   toast('★ ' + b.name, 'Unlocked ' + (b.livery ? 'livery: ' + LIVERIES[b.livery].name : 'contrail: ' + TRAILS[b.trail].name)); sfx.badge();
 }
 function goalDone() { if (flight.mission != null) missionDone(); else dailyDone(); }
-function missionDone() { const i = flight.mission; if (S.campaign[i]) return; S.campaign[i] = Date.now(); save(S); banner('MISSION COMPLETE ✈', i + 1 < MISSIONS.length ? `Next: ${MISSIONS[i + 1].name}` : 'Campaign finished!'); if (MISSIONS.every((m, k) => S.campaign[k])) grant('campaign'); }
+function missionDone() { const i = flight.mission; if (S.campaign[i]) return; S.campaign[i] = Date.now(); save(S);
+  const show = () => banner('MISSION COMPLETE ✈', i + 1 < MISSIONS.length ? `Next: ${MISSIONS[i + 1].name}` : 'Campaign finished!'), wait = 1500 - (performance.now() - (flight.namedT || -9e9));
+  if (wait > 0) setTimeout(show, wait); else show(); // let NAMED ACE DOWN have its moment first
+  if (!world.teamed && state === 'play') flight.finishAt = performance.now() + Math.max(0, wait) + 2200; if (MISSIONS.every((m, k) => S.campaign[k])) grant('campaign'); } // free-for-all goes on forever: land the mission
 function goalMet(g, l) { return (g.kind === 'score' && me.score >= g.n) || (g.kind === 'kills' && l.kills >= g.n) || (g.kind === 'streak' && me.streak >= g.n) || (g.kind === 'draft' && l.draftT >= g.n) || (g.kind === 'missile' && l.missileKills >= g.n) || (g.kind === 'namedkill' && !!l.namedKill) || (g.kind === 'acekill' && (l.aceKill || l.namedKill || (world.aceId === me.id && me.score > 0))); }
 function buildCampaign() {
   const el = $('missionList'); el.innerHTML = '';
@@ -178,7 +181,7 @@ function buildCampaign() {
     b.onclick = () => { if (!open) return toast('Locked', `Finish ${MISSIONS[i - 1].name} first`); start(false, i); };
     el.appendChild(b);
   });
-  const nx = el.children[MISSIONS.findIndex((m, i) => !S.campaign[i])]; if (nx) requestAnimationFrame(() => nx.scrollIntoView({ block: 'nearest' })); // long list: show the next mission
+  const nx = el.children[MISSIONS.findIndex((m, i) => !S.campaign[i])]; if (nx) requestAnimationFrame(() => nx.scrollIntoView({ block: 'center' })); // long list: show the next mission
 }
 function dailyDone() { const D = flight.daily; if (!D) return; const d = S.daily[D.key] || (S.daily[D.key] = {}); if (d.done) return; d.done = true; S.dailyBest = Math.max(S.dailyBest || 0, dailyStreak(S.daily)); save(S); const st = dailyStreak(S.daily); banner('DAILY COMPLETE ★', st > 1 ? `🔥 ${st}-day streak` : D.goal.text); grant('daily'); if (st >= 3) grant('streak3'); }
 function checkBadges() {
@@ -364,6 +367,7 @@ function frame(now) {
     if (!me.alive && flight.killer && flight.killer.alive) R.follow(flight.killer, dt); // kill cam
     R.aimHeading = me.alive && ctl.stick ? ctl.stickHeading : null;
     if (flight.deadAt && performance.now() - flight.deadAt > (flight.killer ? 2100 : 1400)) { flight.deadAt = 0; $('respawn').classList.add('hidden'); gameOver('dead'); }
+    if (flight.finishAt && performance.now() > flight.finishAt && me.alive) { flight.finishAt = 0; checkBadges(); gameOver('mission'); }
     if (flight.roundEndAt && performance.now() - flight.roundEndAt > 1600) { flight.roundEndAt = 0; checkBadges(); gameOver('round'); }
   } else if (state === 'menu' && world) {
     const p = world.planes.find(q => q.alive && q.id === world.aceId) || world.planes.find(q => q.alive); if (p) R.follow(p, dt);
