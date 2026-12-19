@@ -87,7 +87,8 @@ export class World {
       const fr = opts.frames ? opts.frames[i % opts.frames.length] : ['dart', 'jet', 'dart', 'glider'][ti % 4];
       this.addPlane({ frame: fr, name: names[i % names.length] + (i >= names.length ? ' ' + (1 + (i / names.length | 0)) : ''), skill, team, color: this.teamed ? TEAM_COLORS[team] : BOT_COLORS[i % BOT_COLORS.length] });
     }
-    this.tutorial = !!opts.tutorial; if (this.tutorial && this.player) this.player.tutor = true; // tutorial fight: gentle rookies, gun assist, kill to whoever did most damage
+    this.tutorial = !!opts.tutorial; if (this.tutorial && this.player) this.player.tutor = true;
+    if (this.player) this.player.dmgTaken = opts.dmgTaken ?? (this.tutorial ? 0.6 : 1); // missions can soften what the player takes // tutorial fight: gentle rookies, gun assist, kill to whoever did most damage
     if (opts.calm) { let k = 0; for (const p of this.planes) if (!p.isPlayer && k++ % 3) p.calm = true; if (this.player) this.player.calmTarget = true; } // calm missions: two in three pilots leave you alone
     this.makeNamedAces(opts);
     for (const p of this.planes) this.spawn(p, true);
@@ -335,7 +336,7 @@ export class World {
   }
   damage(target, dmg, src, kind) {
     if (!target.alive || target.invuln > 0) return;
-    if (this.tutorial && target.tutor) dmg *= 0.6;
+    if (target.dmgTaken != null) dmg *= target.dmgTaken;
     target.hp -= dmg; target.lastDmgT = this.t; if (src) { target.hitters.set(src.id, this.t); if (target.dmgBy) target.dmgBy.set(src.id, (target.dmgBy.get(src.id) || 0) + dmg); }
     this.emit({ type: 'hit', p: target, src, dmg, kind });
     if (!target.isPlayer && kind === 'gun' && target.ai.mode !== 'jink' && target.ai.mode !== 'evade') {
