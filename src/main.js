@@ -135,6 +135,17 @@ function showTip(html, ms) { const el = $('tip'); el.innerHTML = html; el.classL
 function pause() { if (state !== 'play') return; state = 'paused'; $('tip').classList.add('hidden'); $('pause').classList.remove('hidden'); }
 function resume() { if (state !== 'paused') return; state = 'play'; $('pause').classList.add('hidden'); last = performance.now(); }
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+// on a computer, a flight pauses when the window loses focus or the cursor leaves it (say, onto another monitor)
+const hasMouse = matchMedia('(any-pointer: fine)').matches;
+const pauseAway = () => { if (hasMouse) pause(); };
+window.addEventListener('blur', pauseAway);
+document.documentElement.addEventListener('mouseleave', pauseAway);
+// full screen: a button on the menu and pause card where the browser allows it; leaving full screen pauses
+const fsBtns = [...document.querySelectorAll('.fs-btn')];
+const paintFs = () => { for (const b of fsBtns) { b.classList.toggle('hidden', !document.fullscreenEnabled); b.textContent = document.fullscreenElement ? '⛶ Leave full screen' : '⛶ Full screen'; } };
+for (const b of fsBtns) b.addEventListener('click', () => { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}); b.blur(); });
+document.addEventListener('fullscreenchange', () => { paintFs(); if (!document.fullscreenElement) pause(); });
+paintFs();
 
 function gameOver(kind) {
   state = 'over';
