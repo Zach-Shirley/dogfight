@@ -51,7 +51,7 @@ $('again').onclick = () => { const m = flight && flight.mission; if (m != null) 
 $('campBtn').onclick = () => openPanel('campaign');
 $('dailyBtn').onclick = () => start(true);
 $('overMenu').onclick = () => { world = null; showMenu(); };
-$('quit').onclick = () => { world = null; showMenu(); };
+$('quit').onclick = () => { if (!world.teamed) { saveBest(); save(S); } world = null; showMenu(); }; // leaving an endless flight still keeps a new best
 $('resume').onclick = () => resume();
 $('pauseBtn').onclick = () => pause();
 const toggleMute = () => { S.muted = !S.muted; sfx.setMuted(S.muted); save(S); muteLabels(); };
@@ -154,11 +154,12 @@ for (const b of fsBtns) b.addEventListener('click', () => { (document.fullscreen
 document.addEventListener('fullscreenchange', () => { paintFs(); if (!document.fullscreenElement) pause(); });
 paintFs();
 
+function saveBest() { const D = flight.daily, M = flight.mission, key = M != null ? 'mission:' + M : D ? 'daily:' + D.key : bestKey(), prev = S.best[key] || 0; if (me.score > prev) S.best[key] = me.score; return prev; }
 function gameOver(kind) {
   state = 'over';
   const life = me.life, alive = (world.t - life.t0);
   S.stats.time += alive;
-  const D = flight.daily, M = flight.mission, key = M != null ? 'mission:' + M : D ? 'daily:' + D.key : bestKey(), prev = S.best[key] || 0, sc = me.score; if (sc > prev) S.best[key] = sc;
+  const D = flight.daily, M = flight.mission, prev = saveBest(), sc = me.score;
   if (flight.goal && flight.goal.kind === 'win' && kind === 'round' && world.winner === me.team) goalDone();
   let title = kind === 'mission' ? 'Mission complete ✈' : 'Shot down', sub = kind === 'mission' ? 'goal done, flight over' : flight.killedBy ? `by ${flight.killedBy}${flight.rock ? ' (into the rocks)' : ''}` : flight.rock ? 'hit the rocks' : '';
   if (kind === 'round') {
@@ -225,7 +226,10 @@ cv.addEventListener('pointerdown', e => {
   ctl.stick = { id: e.pointerId, x: e.clientX, y: e.clientY }; const st = $('stick'); st.style.left = e.clientX + 'px'; st.style.top = e.clientY + 'px'; st.classList.remove('hidden'); $('knob').style.transform = '';
 });
 window.addEventListener('pointermove', e => {
-  if (e.pointerType === 'mouse') { ctl.mouse = { x: e.clientX, y: e.clientY }; ctl.mouseActive = true; return; }
+  if (e.pointerType === 'mouse') {
+    if (!ctl.stick && (!ctl.mouse || e.clientX !== ctl.mouse.x || e.clientY !== ctl.mouse.y)) ctl.stickHeading = null; // the mouse really moved: it steers again after a touch
+    ctl.mouse = { x: e.clientX, y: e.clientY }; ctl.mouseActive = true; return;
+  }
   if (!ctl.stick || e.pointerId !== ctl.stick.id) return;
   let dx = e.clientX - ctl.stick.x, dy = e.clientY - ctl.stick.y; const d = Math.hypot(dx, dy);
   if (d > 12) ctl.stickHeading = Math.atan2(dy, dx);
@@ -251,7 +255,10 @@ window.addEventListener('keydown', e => {
   if (k === 'escape' && closeTopPanel()) return;
   if (k === 'p' || k === 'escape') { if (state === 'play') pause(); else if (state === 'paused') resume(); }
   if (k === 'm') toggleMute();
-  if (k === 'enter' && (state === 'over' || state === 'menu') && $('hangar').classList.contains('hidden')) start();
+  if (k === 'enter' && (state === 'over' || state === 'menu') && $('hangar').classList.contains('hidden')) {
+    if (state === 'menu') start();
+    else if (!e.target.closest('#over button')) { e.preventDefault(); $('again').click(); } // same flight the button offers; a focused button already clicks itself
+  }
   sfx.init();
 });
 window.addEventListener('keyup', e => ctl.keys.delete(e.key.toLowerCase()));
