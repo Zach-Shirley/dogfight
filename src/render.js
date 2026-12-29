@@ -108,7 +108,8 @@ export class Renderer {
     for (const b of w.blimps) if (inView(b.x, b.y, 200)) this.drawBlimp(c, b, t, w);
     // shadows
     const ss = 48;
-    for (const p of w.planes) if (p.alive && inView(p.x, p.y, 80)) { const sh = shadowSprite(1, p.frame); c.save(); c.translate(p.x + 18, p.y + 26); c.rotate(p.a); c.drawImage(sh, -ss, -ss, ss * 2, ss * 2); c.restore(); }
+    for (const p of w.planes) if (p.alive && inView(p.x, p.y, 80)) { const sh = shadowSprite(1, p.frame); c.save(); c.translate(p.x + 18, p.y + 26); c.rotate(p.a); c.drawImage(sh, -ss, -ss, ss * 2, ss * 2); c.restore();
+      for (const g of p.wings) { c.save(); c.translate(g.x + 14, g.y + 21); c.rotate(g.a); c.drawImage(sh, -26, -26, 52, 52); c.restore(); } }
     // canyon spires (planes fly among them, so they sit under the planes)
     if (w.canyon) for (const k of w.rocks) if (inView(k.x, k.y, k.r + 60)) { const im = this.rockImg(k); c.drawImage(im, k.x - im.size / 2, k.y - im.size / 2, im.size, im.size); }
     // contrails
@@ -134,6 +135,10 @@ export class Renderer {
       if (!p.alive || !inView(p.x, p.y, 60)) continue;
       const spr = planeSprite(p.livery, p.color, 1, p.frame), s = 48;
       if (w.teamed) { c.strokeStyle = TEAM_COLORS[p.team]; c.globalAlpha = 0.65; c.lineWidth = 3; c.beginPath(); c.arc(p.x, p.y, 25, 0, 7); c.stroke(); c.globalAlpha = 1; }
+      for (const g of p.wings) {
+        c.save(); c.translate(g.x, g.y); c.rotate(g.a); c.drawImage(spr, -27, -27, 54, 54); c.restore();
+        if (t - g.hitT < 0.08) { c.fillStyle = 'rgba(255,255,255,0.8)'; c.beginPath(); c.arc(g.x, g.y, 9, 0, 7); c.fill(); }
+      }
       const blink = p.invuln > 0 && (t * 10 | 0) % 2 === 0;
       c.save(); c.translate(p.x, p.y); c.rotate(p.a); c.globalAlpha = blink ? 0.4 : 1;
       if (p.boosting) { c.fillStyle = '#ffd166'; c.beginPath(); c.moveTo(-14, -5); c.lineTo(-28 - Math.random() * 8, 0); c.lineTo(-14, 5); c.fill(); }

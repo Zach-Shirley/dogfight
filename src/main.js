@@ -123,7 +123,7 @@ function start(daily, mission) {
   state = 'play'; acc = 0; last = performance.now(); document.body.classList.remove('results');
   if (mission != null) showTip(`✈ Mission ${mission + 1}: ${D.name}<br><small>${D.brief}</small><br><b>${D.goal.text}</b>`, 6000);
   else if (D) showTip(`★ Daily challenge: <b>${D.goal.text}</b>`, 5000);
-  else if (!S.seenHelp) { showTip((isTouch ? 'Drag anywhere to steer. Guns fire on their own.' : 'Point the mouse to steer, click to shoot.') + '<br>Shoot planes down to climb the board. Contrails refill boost.', 7000); S.seenHelp = true; save(S); }
+  else if (!S.seenHelp) { showTip((isTouch ? 'Drag anywhere to steer. Guns fire on their own.' : 'Point the mouse to steer, click to shoot.') + '<br>Shoot a plane down and a <b>wingman</b> joins you. Contrails refill boost.', 7000); S.seenHelp = true; save(S); }
   else if (world.canyon) showTip('Canyon! Rock spires stop bullets and missiles, and clipping one hurts. Fly the gaps.' + (world.night ? '<br>Night too: the spires show as faint rims.' : ''), 4500);
   else if (world.night) showTip('Night! Enemies run dark. Firing or boosting lights you up for everyone, so pick your moment.', 4500);
   else if (world.storm) showTip('Storm! Gusts shove every plane, so lean into the arrow.<br>Lightning shows who is hiding in clouds.', 4500);
@@ -327,6 +327,10 @@ function handleEvents() {
       case 'rock': if (near(e.x, e.y)) R.burst(e.x, e.y, 6, ['#c98c5c', '#e7c497', '#8a5a3a'], 90, 0.6, 'smoke'); if (e.p === me) { R.shake = Math.min(1, R.shake + 0.6); R.floater(me.x, me.y - 40, me.invuln > 0 ? 'ROCKS!' : 'ROCKS! −30', '#a8321c'); R.dmgDirs.push({ a: Math.atan2(e.y - me.y, e.x - me.x), t: 1.1, max: 1.1 }); buzz(50, 'rock'); } break;
       case 'chip': if (near(e.x, e.y, 520) && R.parts.length < 500) R.burst(e.x, e.y, 2, ['#c98c5c', '#e7c497'], 70, 0.35); break;
       case 'assist': if (e.p === me) R.floater(me.x, me.y - 40, '+40 assist', '#2a9d8f'); break;
+      case 'wingJoin': if (e.p === me) { sfx.wing(); $('tip').classList.add('hidden'); // the tip would sit right on top of the newcomer
+        R.floater(me.x, me.y + 60, e.n === 1 ? 'A WINGMAN JOINS YOU' : 'ANOTHER WINGMAN', '#2a9d8f'); } break;
+      case 'wingLost': if (e.p === me) R.floater(e.x, e.y - 14, 'WINGMAN DOWN', '#a8321c'); break;
+      case 'wingHit': R.burst(e.x, e.y, 2, ['#fbfaf5', '#2b2a33'], 80, 0.3); break;
       case 'streak': if (e.p === me) { const n = e.n; banner(STREAK_NAMES[n] || (n >= 10 ? n + ' STREAK!' : STREAK_NAMES[Math.max(...Object.keys(STREAK_NAMES).map(Number).filter(x => x <= n))]), `×${(1 + 0.25 * Math.min(n - 1, 8)).toFixed(2)} score`); sfx.streak(n); } else if (e.n === 5 || e.n === 10) feed(`${esc(e.p.name)} is on a ${e.n}-streak!`); break;
       case 'ace': if (e.p === me) { if (performance.now() - (flight.namedT || 0) < 1600) feed('★ You are the ace now: everyone is hunting you', true); else banner('YOU ARE THE ACE ★', 'everyone is hunting you'); } else if (world.t > 5) feed(`★ ${esc(e.p.name)} is the new ace`); break;
       case 'flare': if (e.p === me) { sfx.flare(); if (e.saved) R.floater(me.x, me.y - 36, 'SHAKEN!', '#2a9d8f'); } break;
@@ -348,6 +352,7 @@ function hud() {
   const board = world.leaderboard(); const rank = board.indexOf(me) + 1;
   if ((me.alive || world.teamed) && me.score > 0) flight.peakRank = Math.min(flight.peakRank, rank || 99);
   $('score').textContent = me.score.toLocaleString(); $('rank').textContent = `#${rank} of ${board.length}`;
+  { const n = me.wings.length, el = $('wings'), key = n + '/' + (me.life ? me.life.kills : 0); if (el.dataset.k !== key) { el.dataset.k = key; const left = n < 3 && me.life ? world.nextWing(me) - me.life.kills : 0; el.innerHTML = [0, 1, 2].map(i => `<i class="${i < n ? 'on' : ''}"></i>`).join('') + (left ? `<small>next in ${left} ${left === 1 ? 'kill' : 'kills'}</small>` : ''); } }
   $('streak').textContent = me.streak >= 2 ? `${me.streak} streak ×${(1 + 0.25 * Math.min(me.streak - 1, 8)).toFixed(2)}` : '';
   const rows = isTouch || R.w < 600 ? 5 : 8; let html = '';
   const row = (p, i) => `<li class="${p === me ? 'me' : ''} ${world.aceId === p.id ? 'ace' : ''}"><span class="${world.teamed ? 't' + p.team : ''}">${i + 1}. ${esc((p === me ? (S.name || 'You') : p.name).slice(0, 11))}</span><b>${p.score}</b></li>`;

@@ -32,5 +32,6 @@ export class Sfx {
   overheat() { if (this.ok('oh', 0.5)) this.hiss(0.5, 6000, 0.12, 0.5); }
   gust() { if (this.ok('gust', 1)) this.hiss(1.4, 400, 0.18, 0.4); }
   thunder() { if (this.ok('thunder', 2)) { this.hiss(1.6, 120, 0.5, 0.5); this.tone(70, 30, 1.2, 'sine', 0.25); } }
+  wing() { if (!this.ok('wing', 0.3)) return; [587, 880].forEach((f, i) => setTimeout(() => this.ctx && this.tone(f, f * 1.02, 0.16, 'triangle', 0.1), i * 110)); }
   badge() { if (!this.ok('badge', 0.3)) return; [784, 988, 1175, 1568].forEach((f, i) => setTimeout(() => this.ctx && this.tone(f, f, 0.15, 'triangle', 0.09), i * 90)); }
 }

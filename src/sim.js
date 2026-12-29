@@ -47,6 +47,8 @@ export const P = {
   flareCd: 1.4, flareLife: 1.7, radius: 15, maxMissiles: 4, maxFlares: 5, startFlares: 3,
   regenDelay: 4, regen: 7, invuln: 2, assistWindow: 6,
 };
+// Wingmen: shoot planes down in one life and small planes join you, up to three. They fire when you fire and take bullets meant for you.
+export const WING = { at: [1, 3, 5], botAt: [2, 4, 7], hp: 26, r: 11, fireInt: 0.3, dmg: 2, slots: [[-34, -34], [-34, 34], [-62, 0]] };
 export const NAMES = ['Biscuit', 'Nimbus', 'Kestrel', 'Paper Tiger', 'Loopy', 'Zephyr', 'Gusty', 'Flapjack', 'Comet', 'Skylark', 'Dart', 'Origami', 'Crane', 'Pip', 'Ruckus', 'Mango', 'Pinwheel', 'Blink', 'Sprocket', 'Tumble', 'Wren', 'Nova', 'Halo', 'Breeze', 'Jinx', 'Kite', 'Fizz', 'Rook', 'Swoop', 'Bandit', 'Sundog', 'Pepper', 'Scout', 'Ziggy', 'Moth', 'Tango', 'Willow', 'Ember', 'Drift', 'Echo', 'Hornet', 'Taffy', 'Noodle', 'Gale', 'Sparrow', 'Pickle'];
 export const BOT_COLORS = ['#c2b8a3', '#2a9d8f', '#e9c46a', '#f4a261', '#7b6cd9', '#3d8bd9', '#d94f8a', '#58a55c', '#f7f1e3', '#ef8354'];
 export const TEAM_COLORS = ['#3d8bd9', '#e4572e'];
@@ -68,6 +70,7 @@ export class World {
     this.planes = []; this.bullets = []; this.missiles = []; this.flares = []; this.pickups = []; this.clouds = []; this.blimps = []; this.events = [];
     this.teamScore = [0, 0]; this.aceId = 0; this.over = false; this.winner = -1;
     this.timeLeft = MODES[this.mode].time || 0;
+    this.WR = rng(this.seed ^ 0x77196); // wingmen have their own random stream, so the sky itself is unchanged
     this.wind = { a: this.R() * Math.PI * 2, s: 10 + this.R() * 8 };
     this.teamed = this.mode !== 'ffa';
     this.makeClouds();
@@ -167,7 +170,7 @@ export class World {
       trailPts: [], trailT: 0, ctl: { heading: null, turn: 0, boost: false, fire: false, missile: false, flare: false, brake: false },
       F: null, maxHp: 100,
       ai: { next: 0, mode: 'roam', target: null, wp: null, err: 0, jinkT: 0, jinkDir: 1, boost: false, missileOk: false, role: 'fight' },
-      life: null,
+      life: null, wings: [],
     };
     p.startMissiles = o.startMissiles || 0; p.F = FRAMES[p.frame]; p.maxHp = p.F.hp; p.hp = p.maxHp; p.spd = P.cruise * p.F.spd;
     this.planes.push(p); return p;
@@ -191,6 +194,7 @@ export class World {
     p.alive = true; p.invuln = first ? 3 : P.invuln; p.streak = 0; p.trailPts = []; p.hitters.clear(); p.dmgBy = new Map(); p.lockT = 0; p.lockOn = null; p.locked = false;
     p.ai.mode = 'roam'; p.ai.target = null; p.ai.next = this.t + 0.2;
     if (!this.teamed) { p.score = 0; p.kills = 0; }
+    p.wings = [];
     p.life = { t0: this.t, kills: 0, bestStreak: 0, draftT: 0, cloudT: 0, pickups: 0, missileKills: 0, overheated: false, aceT: 0, flareSaves: 0, blimpDmg: 0, lowHpKill: false, coolKills: 0, aceKill: false, namedKill: null, rockHits: 0 };
   }
   enemies(a, b) { return a !== b && (!this.teamed || a.team !== b.team); }
@@ -216,7 +220,7 @@ export class World {
     for (const p of this.planes) {
       if (!p.alive) { if (p.respawnT > 0) { p.respawnT -= dt; if (p.respawnT <= 0) this.spawn(p); } continue; }
       if (!p.isPlayer) this.think(p, dt);
-      this.fly(p, dt);
+      this.fly(p, dt); if (p.wings.length) this.flyWings(p, dt);
       if (this.gust.s > 0) { p.x += gx * dt; p.y += gy * dt; }
     }
     if (this.stepN % 3 === 0) this.checkDrafts();
@@ -259,6 +263,33 @@ export class World {
     if (c.flare) { c.flare = false; this.dropFlare(p); }
     // contrail
     p.trailT -= dt; if (p.trailT <= 0) { p.trailT = 0.05; p.trailPts.push({ x: p.x - Math.cos(p.a) * 14, y: p.y - Math.sin(p.a) * 14, t: this.t, b: p.boosting }); if (p.trailPts.length > 26) p.trailPts.shift(); }
+  }
+  // the wingman slots a pilot has earned this life, and the kills the next one takes
+  nextWing(p) { const n = p.life ? p.life.kills : 0, at = (p.isPlayer ? WING.at : WING.botAt).find(k => k > n); return at || n + 2 - n % 2; } // after the list, every second kill replaces a lost one
+  addWing(p) {
+    if (!p.alive || p.wings.length >= WING.slots.length) return;
+    const slot = [0, 1, 2].find(i => !p.wings.some(g => g.slot === i));
+    p.wings.push({ slot, x: p.x - Math.cos(p.a) * 220, y: p.y - Math.sin(p.a) * 220, a: p.a, hp: WING.hp, cd: slot * 0.1, hitT: -9 }); this.emit({ type: 'wingJoin', p, n: p.wings.length });
+  }
+  flyWings(p, dt) {
+    const ca = Math.cos(p.a), sa = Math.sin(p.a), k = 1 - Math.exp(-dt * 7);
+    for (const g of p.wings) {
+      const [bx, by] = WING.slots[g.slot], tx = p.x + ca * bx - sa * by, ty = p.y + sa * bx + ca * by;
+      g.x += p.vx * dt; g.y += p.vy * dt; g.x += (tx - g.x) * k; g.y += (ty - g.y) * k; g.a += angDiff(p.a, g.a) * k; g.cd -= dt;
+      if (g.cd > 0 || !p.ctl.fire || p.overheated) continue;
+      g.cd = WING.fireInt; const a = g.a + (this.WR() - 0.5) * 0.08, sp = P.bulletSpd + p.spd * 0.6;
+      this.bullets.push({ x: g.x + Math.cos(g.a) * 12, y: g.y + Math.sin(g.a) * 12, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: P.bulletLife, owner: p, team: p.team, dmg: WING.dmg, turret: false, wing: true });
+    }
+  }
+  hitWing(q, x, y, dmg) { // true if a bullet at x,y struck one of q's wingmen
+    if (q.invuln > 0) return false;
+    for (const g of q.wings) {
+      if ((g.x - x) ** 2 + (g.y - y) ** 2 > WING.r * WING.r) continue;
+      g.hp -= dmg; g.hitT = this.t;
+      if (g.hp <= 0) { q.wings.splice(q.wings.indexOf(g), 1); this.emit({ type: 'explode', x: g.x, y: g.y, small: true }); this.emit({ type: 'wingLost', p: q, x: g.x, y: g.y }); }
+      return true;
+    }
+    return false;
   }
   hitRock(p, k) {
     const dx = p.x - k.x, dy = p.y - k.y, d = Math.hypot(dx, dy) || 1, nx = dx / d, ny = dy / d;
@@ -346,7 +377,7 @@ export class World {
   }
   kill(v, k, kind) {
     if (this.tutorial && v.dmgBy && v.dmgBy.size) { let bid = 0, bd = 0; for (const [id, d] of v.dmgBy) if (d > bd) { const q = this.planes.find(o => o.id === id); if (q && q.alive) { bd = d; bid = id; } } if (bid) k = this.planes.find(o => o.id === bid); } // tutorial: the kill goes to whoever did most of the damage
-    v.alive = false; v.deaths++; v.hp = 0;
+    v.alive = false; v.deaths++; v.hp = 0; v.wings = [];
     const wasAce = this.aceId === v.id;
     this.emit({ type: 'explode', x: v.x, y: v.y, p: v });
     let pts = 0;
@@ -355,7 +386,8 @@ export class World {
       pts = Math.round(100 * (1 + 0.25 * Math.min(k.streak - 1, 8))) + (wasAce ? 150 : 0) + (v.ace ? 200 : 0);
       k.score += pts;
       if (k.life) {
-        k.life.kills++; k.life.bestStreak = Math.max(k.life.bestStreak, k.streak);
+        const due = this.nextWing(k); k.life.kills++; if (k.life.kills === due) this.addWing(k);
+        k.life.bestStreak = Math.max(k.life.bestStreak, k.streak);
         if (kind === 'missile') k.life.missileKills++;
         if (k.hp < k.maxHp * 0.2) k.life.lowHpKill = true;
         if (this.storm && this.t - (this.lastBoltT ?? -99) < 3) k.life.boltKill = true;
@@ -380,6 +412,7 @@ export class World {
       let hit = false;
       for (const q of this.planes) {
         if (!q.alive || q === b.owner) continue; if (this.teamed ? q.team === b.team : false) continue;
+        if (q.wings.length && this.hitWing(q, b.x, b.y, b.dmg)) { if (b.owner === this.player) this.emit({ type: 'wingHit', x: b.x, y: b.y }); hit = true; break; }
         const dx = q.x - b.x, dy = q.y - b.y; if (dx * dx + dy * dy < (P.radius + (b.big ? 9 : 1)) ** 2) { if (b.owner) b.owner.hits = (b.owner.hits || 0) + 1; this.damage(q, b.dmg, b.owner, 'gun'); hit = true; break; }
       }
       if (!hit) for (const bl of this.blimps) { if (!bl.alive || bl.team === b.team) continue; if (this.inBlimp(bl, b.x, b.y)) { this.hitBlimp(bl, b.dmg, b.owner); hit = true; break; } }
