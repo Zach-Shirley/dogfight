@@ -319,7 +319,7 @@ function handleEvents() {
         const k = e.killer, v = e.victim, icon = e.kind === 'missile' ? '➶' : '✕';
         const nm = p => `<span style="color:${world.teamed ? TEAM_COLORS[p.team] : 'inherit'}">${esc(p === me ? 'You' : p.name)}</span>`;
         if (k) feed(`${nm(k)} ${e.kind === 'rock' ? '⛰' : icon} ${nm(v)}${e.wasAce ? ' ★' : ''}${e.named ? ' ✦' : ''}`, k === me || v === me); else feed(`${nm(v)} ${e.kind === 'rock' ? 'hit the rocks' : 'went down'}`, v === me);
-        if (k === me) { R.marks = R.marks.filter(m => m.p !== v); R.marks.push({ x: v.x, y: v.y, t: 0.6, max: 0.6, kill: true }); killMsg(`SHOT DOWN ${esc(v.name)}`, '+' + e.pts + (e.kind === 'missile' ? ' · missile' : '')); buzz(35, 'kill'); R.floater(v.x, v.y - 20, '+' + e.pts, '#e4572e'); S.stats.kills++; if (e.kind === 'missile') S.stats.missiles++; S.stats.bestStreak = Math.max(S.stats.bestStreak, me.streak); save(S); if (e.named) { flight.namedT = performance.now(); banner('NAMED ACE DOWN ✦', `${esc(e.named.name)} · +200`); } else if (e.wasAce) banner('ACE DOWN!', '+150'); }
+        if (k === me) { R.marks = R.marks.filter(m => m.p !== v); R.marks.push({ x: v.x, y: v.y, t: 0.6, max: 0.6, kill: true }); killMsg(`SHOT DOWN ${esc(v.name)}`, '+' + e.pts + (e.kind === 'missile' ? ' · missile' : '') + (flight.wingNews ? `<b class="wing">${flight.wingNews}</b>` : '')); flight.wingNews = ''; buzz(35, 'kill'); R.floater(v.x, v.y - 20, '+' + e.pts, '#e4572e'); S.stats.kills++; if (e.kind === 'missile') S.stats.missiles++; S.stats.bestStreak = Math.max(S.stats.bestStreak, me.streak); save(S); if (e.named) { flight.namedT = performance.now(); banner('NAMED ACE DOWN ✦', `${esc(e.named.name)} · +200`); } else if (e.wasAce) banner('ACE DOWN!', '+150'); }
         if (v === me) { flight.rock = e.kind === 'rock'; flight.killedBy = k ? k.name : null; flight.killer = k && k !== me ? k : null; buzz(120, 'dead'); S.stats.deaths++; save(S); if (world.teamed) { $('respawn').classList.remove('hidden'); } }
         break;
       }
@@ -328,7 +328,7 @@ function handleEvents() {
       case 'chip': if (near(e.x, e.y, 520) && R.parts.length < 500) R.burst(e.x, e.y, 2, ['#c98c5c', '#e7c497'], 70, 0.35); break;
       case 'assist': if (e.p === me) R.floater(me.x, me.y - 40, '+40 assist', '#2a9d8f'); break;
       case 'wingJoin': if (e.p === me) { sfx.wing(); $('tip').classList.add('hidden'); // the tip would sit right on top of the newcomer
-        R.floater(me.x, me.y + 60, e.n === 1 ? 'A WINGMAN JOINS YOU' : 'ANOTHER WINGMAN', '#2a9d8f'); } break;
+        flight.wingNews = e.n === 1 ? 'A wingman joins you' : 'Another wingman joins you'; } break; // the kill that earned it comes next, and says so
       case 'wingLost': if (e.p === me) R.floater(e.x, e.y - 14, 'WINGMAN DOWN', '#a8321c'); break;
       case 'wingHit': R.burst(e.x, e.y, 2, ['#fbfaf5', '#2b2a33'], 80, 0.3); break;
       case 'streak': if (e.p === me) { const n = e.n; banner(STREAK_NAMES[n] || (n >= 10 ? n + ' STREAK!' : STREAK_NAMES[Math.max(...Object.keys(STREAK_NAMES).map(Number).filter(x => x <= n))]), `×${(1 + 0.25 * Math.min(n - 1, 8)).toFixed(2)} score`); sfx.streak(n); } else if (e.n === 5 || e.n === 10) feed(`${esc(e.p.name)} is on a ${e.n}-streak!`); break;
